@@ -1,315 +1,142 @@
-import React, { useState } from 'react';
-import { 
-  ChevronDown, 
-  Database, 
-  Network, 
-  UserCheck, 
-  LineChart 
-} from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRight, ChevronDown, Code2, Menu, Network, Search, ShieldCheck, X } from 'lucide-react';
 import Logo from '../components/Logo';
 import './Landing.css';
 
-import imgDashboard from '../assets/auditor-dashboard.png';
-import imgCanvas from '../assets/investigation-canvas.png';
-import imgRegistry from '../assets/entity-registry.png';
-import imgAnalytics from '../assets/deep-analytics.png';
+const menus = {
+  Platform: [
+    ['Graph Visualizer', '/canvas'],
+    ['Master Entity Registry', '/registry'],
+    ['Deep Analytics', '/analytics'],
+  ],
+  Solutions: [
+    ['Financial Crime', '/canvas'],
+    ['Procurement Fraud', '/canvas'],
+    ['Internal Audit Compliance', '/analytics'],
+  ],
+  Resources: [
+    ['Entity Resolution', '/registry'],
+    ['Multi-Hop Graph Analytics', '/analytics'],
+  ],
+};
 
-export default function Landing({ onNavigate }) {
-  const [activeDropdown, setActiveDropdown] = useState(null);
-  const [submitted, setSubmitted] = useState(false);
-  const [contact, setContact] = useState({ name: '', email: '', msg: '' });
+const benefits = [
+  { icon: Network, title: 'Connect Silos', description: 'Unify disparate data sources — transactions, entities, and events — into a single graph.' },
+  { icon: Search, title: 'Surface Hidden Loops', description: 'Detect complex patterns, collusion rings, and anomalous behaviour.' },
+  { icon: ShieldCheck, title: 'Empower Investigators', description: 'Go from data to decisions with explainable, actionable insights.' },
+];
 
-  const toggleDropdown = (menu) => {
-    setActiveDropdown(activeDropdown === menu ? null : menu);
-  };
+const useCases = [
+  { title: 'Financial Crime', description: 'Uncover fraud, money laundering and illicit networks.', path: '/canvas' },
+  { title: 'Procurement Fraud', description: 'Detect supplier collusion and inflate contracts.', path: '/canvas' },
+  { title: 'Internal Audit Compliance', description: 'Ensure transparency and meet regulatory standards.', path: '/analytics' },
+];
 
-  const closeDropdowns = () => setActiveDropdown(null);
+function Navigation({ onNavigate }) {
+  const [activeMenu, setActiveMenu] = useState(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
-  const handleLogoClick = () => {
-    window.location.reload();
-  };
-
-  const scrollToContact = () => {
-    const element = document.getElementById('contact');
-    if (element) {
-      element.scrollIntoView({ behavior: 'smooth' });
-    }
-  };
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    setSubmitted(true);
-    setTimeout(() => {
-      setSubmitted(false);
-      setContact({ name: '', email: '', msg: '' });
-    }, 4000);
+  const goTo = (path) => {
+    setActiveMenu(null);
+    setMobileOpen(false);
+    onNavigate(path);
   };
 
   return (
-    <div className="landing-page" onClick={closeDropdowns}>
-      {/* 1. Navbar */}
-      <header className="landing-nav" onClick={(e) => e.stopPropagation()}>
-        <div className="landing-nav-brand" onClick={handleLogoClick} title="Reload Page">
-          <Logo />
-        </div>
-
-        <nav className="landing-nav-links">
-          {/* Product Menu */}
-          <div style={{ position: 'relative' }}>
-            <button
-              onClick={() => toggleDropdown('platform')}
-              className={`nav-dropdown-btn ${activeDropdown === 'platform' ? 'active' : ''}`}
-            >
-              Product <ChevronDown size={13} />
-            </button>
-
-            {activeDropdown === 'platform' && (
-              <div className="mega-dropdown-panel" style={{ left: '-60px', width: '420px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-                <div>
-                  <div className="dropdown-col-title">Capabilities</div>
-                  <ul className="dropdown-item-list">
-                    <li className="dropdown-item" onClick={() => onNavigate('/canvas')}>Graph Visualizer</li>
-                    <li className="dropdown-item" onClick={() => onNavigate('/registry')}>Master Entity Registry</li>
-                    <li className="dropdown-item" onClick={() => onNavigate('/analytics')}>Deep Analytics</li>
-                  </ul>
-                </div>
-                <div>
-                  <div className="dropdown-col-title">Engine</div>
-                  <ul className="dropdown-item-list">
-                    <li className="dropdown-item" style={{ color: '#64748b' }}>BFS Path Tracing</li>
-                    <li className="dropdown-item" style={{ color: '#64748b' }}>Cycle Detection</li>
-                    <li className="dropdown-item" style={{ color: '#64748b' }}>Entity Resolution</li>
-                  </ul>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Solutions Menu */}
-          <div style={{ position: 'relative' }}>
-            <button
-              onClick={() => toggleDropdown('solutions')}
-              className={`nav-dropdown-btn ${activeDropdown === 'solutions' ? 'active' : ''}`}
-            >
-              Solutions <ChevronDown size={13} />
-            </button>
-
-            {activeDropdown === 'solutions' && (
-              <div className="mega-dropdown-panel" style={{ left: '-80px', width: '380px', display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '16px' }}>
-                <div>
-                  <div className="dropdown-col-title">Use Cases</div>
-                  <ul className="dropdown-item-list">
-                    <li className="dropdown-item" onClick={() => onNavigate('/canvas')} style={{ color: '#38bdf8', fontWeight: 600 }}>
-                      Financial Crime
-                    </li>
-                    {['Counter Fraud', 'AML / CTF', 'Supply Chain'].map((item, i) => (
-                      <li key={i} className="dropdown-item" style={{ color: '#64748b' }}>
-                        <span>{item}</span>
-                        <span className="coming-soon-tag">Soon</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div>
-                  <div className="dropdown-col-title" style={{ color: '#64748b' }}>Industry</div>
-                  <ul className="dropdown-item-list" style={{ fontSize: '12px', color: '#94a3b8' }}>
-                    <li>Banking</li>
-                    <li>Insurance</li>
-                    <li>Public Sector</li>
-                  </ul>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Resources Menu */}
-          <div style={{ position: 'relative' }}>
-            <button
-              onClick={() => toggleDropdown('resources')}
-              className={`nav-dropdown-btn ${activeDropdown === 'resources' ? 'active' : ''}`}
-            >
-              Resources <ChevronDown size={13} />
-            </button>
-
-            {activeDropdown === 'resources' && (
-              <div className="mega-dropdown-panel" style={{ left: '-60px', width: '300px' }}>
-                <div className="dropdown-col-title">Forensic Guides</div>
-                <ul className="dropdown-item-list">
-                  <li className="dropdown-item" onClick={() => onNavigate('/analytics')}>What is Entity Resolution?</li>
-                  <li className="dropdown-item" onClick={() => onNavigate('/analytics')}>Multi-Hop Graph Analytics</li>
-                </ul>
-              </div>
-            )}
-          </div>
+    <header className="landing-nav">
+      <a className="landing-brand" href="#top" aria-label="Ravel home"><Logo /></a>
+      <button className="mobile-menu-toggle" aria-label={mobileOpen ? 'Close menu' : 'Open menu'} aria-expanded={mobileOpen} onClick={() => setMobileOpen(!mobileOpen)}>{mobileOpen ? <X size={22} /> : <Menu size={22} />}</button>
+      <div className={`landing-nav-content ${mobileOpen ? 'is-open' : ''}`}>
+        <nav className="landing-nav-links" aria-label="Main navigation">
+          {Object.entries(menus).map(([name, links]) => (
+            <div className="nav-menu" key={name}>
+              <button className="nav-link" aria-expanded={activeMenu === name} onClick={() => setActiveMenu(activeMenu === name ? null : name)}>{name} <ChevronDown size={12} /></button>
+              {activeMenu === name && <div className="nav-dropdown">{links.map(([label, path]) => <button key={label} onClick={() => goTo(path)}>{label}</button>)}</div>}
+            </div>
+          ))}
+          <a className="nav-link" href="#contact" onClick={() => setMobileOpen(false)}>Contact</a>
         </nav>
-
         <div className="nav-actions">
-          <button onClick={scrollToContact} className="nav-dropdown-btn">
-            Contact Us
-          </button>
-          <button onClick={() => onNavigate('/signup')} className="btn-signup">
-            Sign Up
-          </button>
-          <button onClick={() => onNavigate('/login')} className="btn-login">
-            Log In
-          </button>
+          <button className="nav-link" onClick={() => goTo('/login')}>Sign In</button>
+          <button className="button button-small" onClick={() => goTo('/signup')}>Get Started <ArrowRight size={13} /></button>
         </div>
-      </header>
+      </div>
+    </header>
+  );
+}
 
-      {/* 2. Hero Section */}
-      <section className="hero-wrapper">
-        <div className="hero-content">
-          <h1 className="hero-heading">
-            Ravel: Untangle the Web of Internal Fraud
-          </h1>
-          <p className="hero-subtext">
-            Automatically map relationships, detect hidden links, and expose shell vendor schemes with our powerful graph-based audit platform. Bridging SQL silos and graph visualization.
-          </p>
-          <div className="hero-buttons">
-            <button onClick={() => onNavigate('/canvas')} className="btn-hero-primary">
-              Get Started (Internal Auditors Only)
-            </button>
-            <button onClick={() => onNavigate('/analytics')} className="btn-hero-secondary">
-              Explore Case Studies
-            </button>
-          </div>
-        </div>
-      </section>
+function Eyebrow({ children }) {
+  return <div className="eyebrow">{children}<span /></div>;
+}
 
-      {/* 3. Process Section */}
-      <section className="process-section">
-        <h2 className="section-title">Expose Hidden Risks, Fast</h2>
-        <p className="section-subtitle">Breakdown to set of internal forensic audit platform.</p>
+function GraphPreview() {
+  return (
+    <div className="graph-preview" aria-label="Illustration of a connected financial investigation graph">
+      <div className="graph-preview-art"><div className="graph-tooltip"><strong>High Risk Entity</strong><span>3 related entities<br />2 transactions</span></div></div>
+      <div className="graph-stats">
+        <div><strong>14ms</strong><span>Query Time</span></div>
+        <div><strong>3-Hop</strong><span>Path Depth</span></div>
+        <div><strong>100+</strong><span>Nodes</span></div>
+      </div>
+    </div>
+  );
+}
 
-        <div className="process-pipeline">
-          <div className="process-card">
-            <div className="process-card-icon"><Database size={18} /></div>
-            <div className="process-card-text">Ingest Employee, Vendor, Invoice data</div>
-          </div>
-
-          <div className="process-arrow">→</div>
-
-          <div className="process-card">
-            <div className="process-card-icon"><Network size={18} /></div>
-            <div className="process-card-text">Rule-Engine suggests connections (GST, Ref IDs, Contacts)</div>
-          </div>
-
-          <div className="process-arrow">→</div>
-
-          <div className="process-card">
-            <div className="process-card-icon"><UserCheck size={18} /></div>
-            <div className="process-card-text">Human-in-the-Loop Approval</div>
-          </div>
-
-          <div className="process-arrow">→</div>
-
-          <div className="process-card">
-            <div className="process-card-icon"><LineChart size={18} /></div>
-            <div className="process-card-text">Visual Analytics & Recursive CTE Path Tracing</div>
-          </div>
-        </div>
-      </section>
-
-      {/* 4. Unified Platform Showcase */}
-      <section className="showcase-section">
-        <h2 className="section-title">A Unified Platform for Forensic Investigation</h2>
-        <p className="section-subtitle">Must-4 mock investigation with 4 internal pages.</p>
-
-        <div className="showcase-grid">
-          <div className="showcase-card" onClick={() => onNavigate('/analytics')}>
-            <img src={imgDashboard} alt="Auditor Dashboard" className="showcase-img" />
-            <div className="showcase-info">
-              <div className="showcase-card-title">1. Auditor Dashboard</div>
-              <div className="showcase-card-desc">Risk summaries & anomaly triggers</div>
-            </div>
-          </div>
-
-          <div className="showcase-card" onClick={() => onNavigate('/canvas')}>
-            <img src={imgCanvas} alt="Investigation Canvas" className="showcase-img" />
-            <div className="showcase-info">
-              <div className="showcase-card-title">2. Investigation Canvas</div>
-              <div className="showcase-card-desc">Interactive React Flow graph with suggested lines</div>
-            </div>
-          </div>
-
-          <div className="showcase-card" onClick={() => onNavigate('/registry')}>
-            <img src={imgRegistry} alt="Entity Registry" className="showcase-img" />
-            <div className="showcase-info">
-              <div className="showcase-card-title">3. Master Entity Registry</div>
-              <div className="showcase-card-desc">Tabular search & unified records</div>
-            </div>
-          </div>
-
-          <div className="showcase-card" onClick={() => onNavigate('/analytics')}>
-            <img src={imgAnalytics} alt="Deep Analytics" className="showcase-img" />
-            <div className="showcase-info">
-              <div className="showcase-card-title">4. Deep Analytics</div>
-              <div className="showcase-card-desc">Recursive CTE outputs & circular loops</div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 5. Contact Anchor Section */}
-      <section id="contact" className="contact-section">
-        <div className="contact-box">
-          <h2 className="section-title" style={{ textAlign: 'left', marginBottom: '4px' }}>Contact Audit Team</h2>
-          <p className="section-subtitle" style={{ textAlign: 'left', marginBottom: '24px' }}>Have inquiries regarding forensic integration?</p>
-
-          {submitted ? (
-            <div style={{ color: '#00bcd4', fontSize: '13px', fontWeight: 600 }}>Thank you. Inquiry transmitted.</div>
-          ) : (
-            <form onSubmit={handleSubmit}>
-              <div className="form-group">
-                <label className="form-label-text">Auditor Name</label>
-                <input
-                  type="text"
-                  required
-                  className="form-control-input"
-                  value={contact.name}
-                  onChange={(e) => setContact({ ...contact, name: e.target.value })}
-                />
+export default function Landing({ onNavigate }) {
+  return (
+    <div className="landing-page" id="top">
+      <Navigation onNavigate={onNavigate} />
+      <main>
+        <section className="hero-wrapper">
+          <div className="page-width hero-inner">
+            <div className="hero-content">
+              <Eyebrow>FORENSIC FINANCIAL INTELLIGENCE</Eyebrow>
+              <h1>See the Hidden<br />Architecture of<br /><span>Financial Risk</span></h1>
+              <p>Turn disconnected ledgers into connected intelligence. Investigate, analyse, and act with unmatched clarity.</p>
+              <div className="hero-buttons">
+                <button className="button" onClick={() => onNavigate('/canvas')}>Launch Workspace <ArrowRight size={16} /></button>
+                <a className="button button-outline" href="#platform">Explore Platform</a>
               </div>
+            </div>
+          </div>
+        </section>
 
-              <div className="form-group">
-                <label className="form-label-text">Enterprise Email</label>
-                <input
-                  type="email"
-                  required
-                  className="form-control-input"
-                  value={contact.email}
-                  onChange={(e) => setContact({ ...contact, email: e.target.value })}
-                />
-              </div>
+        <section className="benefits-section" aria-label="Platform benefits">
+          <div className="page-width benefits-grid">
+            {benefits.map(({ icon: Icon, title, description }) => <div className="benefit" key={title}><Icon size={32} strokeWidth={1.5} /><h2>{title}</h2><p>{description}</p></div>)}
+          </div>
+        </section>
 
-              <div className="form-group">
-                <label className="form-label-text">Audit Query</label>
-                <textarea
-                  rows={3}
-                  required
-                  className="form-control-textarea"
-                  value={contact.msg}
-                  onChange={(e) => setContact({ ...contact, msg: e.target.value })}
-                />
-              </div>
+        <section className="platform-section page-width" id="platform">
+          <div className="platform-copy">
+            <Eyebrow>GRAPH-DRIVEN INVESTIGATION</Eyebrow>
+            <h2>From Raw Relational<br />Tables to Instant<br /><span>Multi-Hop Clarity</span></h2>
+            <p>Explore connected networks, uncover hidden relationships, and follow the trail across multiple hops — in milliseconds.</p>
+            <button className="text-link" onClick={() => onNavigate('/analytics')}>Discover the Platform <ArrowRight size={16} /></button>
+          </div>
+          <GraphPreview />
+        </section>
 
-              <button type="submit" className="btn-hero-primary" style={{ width: '100%', marginTop: '8px' }}>
-                Contact Sales / Support
-              </button>
-            </form>
-          )}
+        <section className="use-cases-section page-width" id="solutions">
+          <Eyebrow>USE CASES</Eyebrow>
+          <h2>Built for Real-World Financial Investigations</h2>
+          <div className="use-cases-grid">
+            {useCases.map((item, index) => <button className={`use-case-card use-case-${index + 1}`} key={item.title} onClick={() => onNavigate(item.path)}><span className="use-case-title">{item.title}</span><span className="use-case-description">{item.description}</span><span className="use-case-arrow"><ArrowRight size={17} /></span></button>)}
+          </div>
+        </section>
+
+        <section className="cta-section page-width" id="contact">
+          <div className="cta-copy"><h2>Ready to Uncover What Lies Beneath?</h2><p>Start your investigation journey with Ravel today.</p></div>
+          <button className="button" onClick={() => onNavigate('/signup')}>Get Started <ArrowRight size={15} /></button>
+        </section>
+      </main>
+      <footer className="landing-footer">
+        <div className="page-width footer-main">
+          <a href="#top" className="landing-brand" aria-label="Ravel home"><Logo /></a>
+          <nav className="footer-links" aria-label="Footer navigation"><a href="#platform">Platform</a><a href="#solutions">Solutions</a><button onClick={() => onNavigate('/analytics')}>Resources</button><a href="#contact">Contact</a></nav>
+          <div className="footer-social" aria-label="Social platforms"><span aria-label="LinkedIn">in</span><Code2 size={18} aria-label="GitHub" /><X size={18} aria-label="X" /></div>
         </div>
-      </section>
-
-      {/* 6. Footer */}
-      <footer className="landing-footer-strip">
-        <div>Security Compliance (ISO, SOC2) | Legal</div>
-        <div className="footer-nav-links">
-          <span className="footer-link" onClick={() => onNavigate('/canvas')}>Canvas</span>
-          <span className="footer-link" onClick={() => onNavigate('/analytics')}>Analytics</span>
-          <span className="footer-link" onClick={() => onNavigate('/registry')}>Registry</span>
-        </div>
-        <div>© 2026 Ravel Technologies. Internal Use Only.</div>
+        <div className="footer-bottom"><div className="page-width footer-bottom-inner"><span>© 2026 Ravel. All rights reserved.</span><div><span>Privacy Policy</span><span>Terms of Service</span></div></div></div>
       </footer>
     </div>
   );
