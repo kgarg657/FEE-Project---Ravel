@@ -1221,21 +1221,22 @@ function CaseManagement({ onNavigate }) {
                 gap: '12px',
                 padding: '16px 20px 14px 20px',
                 backgroundColor: theme.colors.bg,
-                height: 'auto',
+                minHeight: '100%',
                 width: '100%',
                 maxWidth: '100%',
                 boxSizing: 'border-box',
-                overflowX: 'hidden',
                 fontFamily: theme.fonts?.sans || 'sans-serif',
             }}
         >
             <style>{`
-                .case-management-compact > div > div > div > div {
-                    overflow-x: visible !important;
+                .case-management-table-wrap {
+                    width: 100%;
+                    overflow-x: auto;
                 }
                 .case-management-compact table {
                     table-layout: auto;
                     width: 100%;
+                    min-width: 680px;
                 }
                 .case-management-compact th,
                 .case-management-compact td {
@@ -1250,7 +1251,6 @@ function CaseManagement({ onNavigate }) {
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
-                    flexWrap: 'wrap',
                     gap: '8px',
                     minWidth: 0,
                 }}
@@ -1271,19 +1271,19 @@ function CaseManagement({ onNavigate }) {
                 </div>
             </div>
 
-            {/* Main Content + Right Sidebar */}
+            {/* Fixed Two-Column Grid: Left Main Content + Right Sidebar */}
             <div
                 style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
+                    display: 'grid',
+                    gridTemplateColumns: 'minmax(0, 1fr) 260px',
                     gap: '16px',
-                    alignItems: 'flex-start',
+                    alignItems: 'start',
                     width: '100%',
                     minWidth: 0,
                 }}
             >
                 {/* Left Column */}
-                <div style={{ flex: '1 1 760px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
                         <h3 style={{ color: theme.colors.textPrimary, fontSize: '16px', fontWeight: 600, margin: 0 }}>
                             Unified Case Master List
@@ -1347,18 +1347,19 @@ function CaseManagement({ onNavigate }) {
                     </Card>
 
                     {/* Table Component */}
-                    <Table
-                        columns={columns}
-                        data={filteredCases}
-                        emptyText={loading ? 'Loading cases from MySQL...' : 'No cases recorded.'}
-                    />
+                    <div className="case-management-table-wrap">
+                        <Table
+                            columns={columns}
+                            data={filteredCases}
+                            emptyText={loading ? 'Loading cases from MySQL...' : 'No cases recorded.'}
+                        />
+                    </div>
 
-                    {/* Compact Bottom Status Strip to keep page balanced without empty void */}
+                    {/* Compact Bottom Status Strip */}
                     <Card padding="10px 14px" style={{ width: '100%', boxSizing: 'border-box' }}>
                         <div
                             style={{
                                 display: 'flex',
-                                flexWrap: 'wrap',
                                 justifyContent: 'space-between',
                                 alignItems: 'center',
                                 gap: '12px',
@@ -1370,7 +1371,7 @@ function CaseManagement({ onNavigate }) {
                                 Showing <strong style={{ color: theme.colors.textPrimary }}>{filteredCases.length}</strong> of{' '}
                                 <strong style={{ color: theme.colors.textPrimary }}>{cases.length}</strong> audit cases
                             </span>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px' }}>
+                            <div style={{ display: 'flex', gap: '16px' }}>
                                 <span>Verified: <strong style={{ color: theme.colors.textPrimary }}>{verifiedCount}</strong></span>
                                 <span>Under Review: <strong style={{ color: theme.colors.textPrimary }}>{underReviewCount}</strong></span>
                                 <span>Closed: <strong style={{ color: theme.colors.textPrimary }}>{closedCount}</strong></span>
@@ -1379,8 +1380,8 @@ function CaseManagement({ onNavigate }) {
                     </Card>
                 </div>
 
-                {/* Right Column */}
-                <div style={{ flex: '0 0 250px', maxWidth: '260px', minWidth: '220px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {/* Right Column (Fixed 260px) */}
+                <div style={{ width: '260px', minWidth: '260px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
                     <Card padding="12px" style={{ boxSizing: 'border-box' }}>
                         <h4
                             style={{
