@@ -1,8 +1,22 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Card from '../Card';
 import theme from '../../theme';
+import { getAuditLogs } from '../../services/mysqlService';
 
 export default function RegistrySidebar({ nodes = [], edges = [] }) {
+  const [dbLogs, setDbLogs] = useState([]);
+
+  useEffect(() => {
+    let mounted = true;
+    getAuditLogs(6).then((logs) => {
+      if (mounted && Array.isArray(logs) && logs.length > 0) {
+        setDbLogs(logs);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [nodes.length]);
   // Compute dynamic stats from live nodes/edges
   const totalEntities = nodes.length;
   const flaggedCount = nodes.filter(
@@ -28,10 +42,16 @@ export default function RegistrySidebar({ nodes = [], edges = [] }) {
     });
   }
 
-  const activityLogs = (nodes || []).slice(-4).map((n) => ({
-    id: `log-${n.id}`,
-    text: `${n.data?.type || 'Entity'} ${n.data?.label || n.id} updated recently`,
-  }));
+  const activityLogs =
+    dbLogs.length > 0
+      ? dbLogs.map((l) => ({
+          id: `log-${l.log_id}`,
+          text: `${l.action} (${new Date(l.created_at).toLocaleTimeString()})`,
+        }))
+      : (nodes || []).slice(-4).map((n) => ({
+          id: `log-${n.id}`,
+          text: `${n.data?.type || 'Entity'} ${n.data?.label || n.id} updated recently`,
+        }));
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', width: '100%' }}>

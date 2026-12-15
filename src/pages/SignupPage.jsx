@@ -5,7 +5,7 @@ import { useDispatch } from 'react-redux';
 import Button from '../components/Button';
 import Card from "../components/Card";
 import Logo from '../components/Logo';
-import { signUpUser } from '../services/supabaseService';
+import { signUpUser } from '../services/mysqlService';
 import { setUser } from '../store/authSlice';
 import './SignupPage.css';
 
@@ -110,7 +110,7 @@ const SignupPage = () => {
     setIsSubmitting(true);
 
     try {
-      // 1. Create native Auth user and public Profile record in Supabase
+      // 1. Create auditor account record in MySQL
       const newUser = await signUpUser({
         email: formData.email.trim(),
         password: formData.password,
@@ -123,10 +123,12 @@ const SignupPage = () => {
 
       // 2. Prepare user session for Redux store & localStorage
       const userCredentials = {
-        auditorId: newUser?.id || formData.auditorId?.trim() || Date.now(),
+        auditorId: newUser?.auditorId || formData.auditorId?.trim() || Date.now(),
         email: newUser?.email || formData.email.trim(),
-        fullName: formData.fullName.trim(),
-        role: formData.role || 'Auditor',
+        fullName: newUser?.fullName || formData.fullName.trim(),
+        role: newUser?.role || formData.role || 'Auditor',
+        organizationName: newUser?.organizationName || formData.organizationName?.trim(),
+        industry: newUser?.industry || formData.industry,
         isLoggedIn: true,
         loginTimestamp: new Date().toISOString(),
       };

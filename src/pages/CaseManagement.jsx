@@ -13,7 +13,14 @@ import Table from '../components/Table';
 import Drawer from '../components/Drawer';
 
 import { addCase } from '../store/casesSlice';
-import { getCases, createCase } from '../services/supabaseService';
+import {
+    getCases,
+    createCase,
+    addEntityToCase,
+    getAuditLogs,
+} from '../services/mysqlService';
+import { fetchGraphData } from '../services/graphService';
+import { setGraphData } from '../store/graphSlice';
 
 function CaseManagement({ onNavigate }) {
     const dispatch = useDispatch();
@@ -33,6 +40,11 @@ function CaseManagement({ onNavigate }) {
 
     const [cases, setCases] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [auditLogs, setAuditLogs] = useState([]);
+    const [entityToLink, setEntityToLink] = useState('');
+    const [linkError, setLinkError] = useState('');
+
+    const graphNodes = useSelector((state) => state.graph?.nodes || []);
 
     const [typeFilter, setTypeFilter] = useState('');
     const [riskFilter, setRiskFilter] = useState('');
@@ -46,32 +58,61 @@ function CaseManagement({ onNavigate }) {
 
     const [newCaseData, setNewCaseData] = useState({ name: '', type: 'Procurement Fraud', entity: '', riskLevel: 'High', status: 'Open' });
 
-    // Fetch cases from Supabase on component mount
-    useEffect(() => {
-        async function loadSupabaseCases() {
-            setLoading(true);
-            const dbCases = await getCases();
+    const formatDbCases = (dbCases) => {
+        const formatStatus = (st) => {
+            if (st === 'UNDER_REVIEW') return 'Under Review';
+            if (st === 'CLOSED') return 'Closed';
+            return 'Open';
+        };
+        return (dbCases || []).map((item, index) => {
+            const linked = item.linkedEntities || [];
+            const maxRisk = linked.reduce((max, e) => Math.max(max, Number(e.risk_score || 0)), 0);
+            const derivedRisk = maxRisk >= 70 ? 'High' : maxRisk >= 40 ? 'Medium' : 'Low';
+            const entitiesText = linked.length > 0
+                ? linked.map((e) => `${e.entity_type}: ${e.name}`).join('\n')
+                : 'No entities linked yet';
+            const identifiersText = linked.length > 0
+                ? linked
+                    .map((e) => e.gst_number ? `GST: ${e.gst_number}` : e.phone ? `Phone: ${e.phone}` : e.bank_account ? `Bank: ${e.bank_account}` : null)
+                    .filter(Boolean)
+                    .join('\n') || 'GST: ---'
+                : 'GST: ---';
 
+            return {
+                id: item.case_id || `#CA00${index + 1}`,
+                type: item.fraud_type || 'Procurement Fraud',
+                name: item.title || 'Unnamed Case',
+                entities: entitiesText,
+                identifiers: identifiersText,
+                verifiedStatus: linked.length > 0 ? 'Verified' : 'Suggested',
+                riskLevel: item.severity || derivedRisk,
+                status: formatStatus(item.status),
+                lastModified: 'Synced',
+            };
+        });
+    };
+
+    // Fetch cases and audit logs from MySQL on component mount
+    useEffect(() => {
+        async function loadMysqlCases() {
+            setLoading(true);
+            const [dbCases, logs] = await Promise.all([getCases(), getAuditLogs(6)]);
             if (dbCases && dbCases.length > 0) {
-                const formattedCases = dbCases.map((item, index) => ({
-                    id: item.id || `#CA00${index + 1}`,
-                    type: item.type || 'Procurement Fraud',
-                    name: item.title || 'Unnamed Case',
-                    entities: item.entities || 'Vendor: Target\nEmployee: Unassigned',
-                    identifiers: item.identifiers || 'GST: ---\nSSN: ---',
-                    verifiedStatus: item.verified_status || 'Suggested',
-                    riskLevel: item.severity || 'Medium',
-                    status: item.status || 'Open',
-                    lastModified: item.created_at ? new Date(item.created_at).toLocaleDateString() : 'Today'
-                }));
-                setCases(formattedCases);
+                setCases(formatDbCases(dbCases));
             } else {
-                setCases([]); // Clean blank state if no cases exist in database
+                setCases([]);
+            }
+            setAuditLogs(logs || []);
+            if (graphNodes.length === 0) {
+                const { nodes: dbNodes, edges: dbEdges, isFallback } = await fetchGraphData();
+                if (!isFallback && dbNodes.length > 0) {
+                    dispatch(setGraphData({ nodes: dbNodes, edges: dbEdges }));
+                }
             }
             setLoading(false);
         }
-        loadSupabaseCases();
-    }, []);
+        loadMysqlCases();
+    }, [dispatch, graphNodes.length]);
 
     // Filter logic
     const filteredCases = cases.filter(item => {
@@ -205,7 +246,7 @@ function CaseManagement({ onNavigate }) {
                         <Table
                             columns={columns}
                             data={filteredCases}
-                            emptyText={loading ? "Loading cases from Supabase..." : "No cases recorded."}
+                            emptyText={loading ? "Loading cases from MySQL..." : "No cases recorded."}
                         />
                     </Card>
                 </div>
@@ -234,7 +275,15 @@ function CaseManagement({ onNavigate }) {
                         </h4>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '11px', color: theme.colors.textPrimary }}>
                             <div>Auditor session active: {displayName}</div>
-                            <div style={{ borderTop: `1px solid ${theme.colors.border}`, paddingTop: '6px' }}>Ready for new case initialization</div>
+                            {auditLogs.length > 0 ? (
+                                auditLogs.slice(0, 4).map((log) => (
+                                    <div key={log.log_id} style={{ borderTop: `1px solid ${theme.colors.border}`, paddingTop: '6px' }}>
+                                        {log.action}
+                                    </div>
+                                ))
+                            ) : (
+                                <div style={{ borderTop: `1px solid ${theme.colors.border}`, paddingTop: '6px' }}>Ready for new case initialization</div>
+                            )}
                         </div>
                     </Card>
                 </div>
@@ -289,32 +338,26 @@ function CaseManagement({ onNavigate }) {
                         <Button variant="primary" onClick={async () => {
                             if (!newCaseData.name) return;
 
-                            const caseId = `#CA00${cases.length + 1}`;
+                            const caseId = `CASE-${Date.now().toString().slice(-4)}`;
                             const newDbRecord = {
-                                id: caseId,
+                                case_id: caseId,
                                 title: newCaseData.name,
+                                fraud_type: newCaseData.type,
                                 status: newCaseData.status,
-                                severity: newCaseData.riskLevel,
-                                linked_nodes: []
+                                max_auditors: 2,
                             };
 
-                            const saved = await createCase(newDbRecord);
-
-                            if (saved) {
-                                const newEntry = {
-                                    id: caseId,
-                                    type: newCaseData.type,
-                                    name: newCaseData.name,
-                                    entities: 'Vendor: New Target\nEmployee: Unassigned',
-                                    identifiers: 'GST: ---\nSSN: ---',
-                                    verifiedStatus: 'Suggested',
-                                    riskLevel: newCaseData.riskLevel,
-                                    status: newCaseData.status,
-                                    lastModified: 'Today',
-                                    timestamp: new Date().toISOString()
-                                };
-                                setCases([newEntry, ...cases]);
-                                dispatch(addCase(newEntry));
+                            try {
+                                const saved = await createCase(newDbRecord);
+                                if (saved) {
+                                    const refreshed = await getCases();
+                                    setCases(formatDbCases(refreshed));
+                                    dispatch(addCase(saved));
+                                    const logs = await getAuditLogs(6);
+                                    setAuditLogs(logs);
+                                }
+                            } catch (err) {
+                                alert(err.message || 'Failed to save case in MySQL.');
                             }
 
                             setIsCreateModalOpen(false);
@@ -340,6 +383,46 @@ function CaseManagement({ onNavigate }) {
                         <div style={{ backgroundColor: theme.colors.surfaceHover, padding: '12px', borderRadius: '6px' }}>
                             <span style={{ fontSize: '12px', color: theme.colors.textMuted, display: 'block', marginBottom: '4px' }}>Core Entities Connected:</span>
                             <pre style={{ margin: 0, fontSize: '12px', fontFamily: 'inherit', color: theme.colors.textPrimary, whiteSpace: 'pre-wrap' }}>{selectedCase.entities}</pre>
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', borderTop: `1px solid ${theme.colors.border}`, paddingTop: '12px' }}>
+                            <span style={{ fontSize: '12px', fontWeight: 600, color: theme.colors.textPrimary }}>Assign Entity to Case (Max 1 Active Case per Entity)</span>
+                            <select
+                                value={entityToLink}
+                                onChange={(e) => { setEntityToLink(e.target.value); setLinkError(''); }}
+                                style={{ backgroundColor: theme.colors.bg, color: theme.colors.textPrimary, border: `1px solid ${theme.colors.border}`, borderRadius: '6px', padding: '8px', fontSize: '12px' }}
+                            >
+                                <option value="">Select entity...</option>
+                                {graphNodes.map((n) => (
+                                    <option key={n.id} value={n.id}>
+                                        {n.data?.type || n.entityType}: {n.data?.label || n.label} ({n.id})
+                                    </option>
+                                ))}
+                            </select>
+                            {linkError && (
+                                <span style={{ fontSize: '11px', color: '#f87171' }}>{linkError}</span>
+                            )}
+                            <Button
+                                variant="primary"
+                                onClick={async () => {
+                                    if (!entityToLink) return;
+                                    setLinkError('');
+                                    try {
+                                        await addEntityToCase(selectedCase.id, entityToLink);
+                                        const refreshed = await getCases();
+                                        const formatted = formatDbCases(refreshed);
+                                        setCases(formatted);
+                                        const updated = formatted.find((c) => c.id === selectedCase.id);
+                                        if (updated) setSelectedCase(updated);
+                                        const logs = await getAuditLogs(6);
+                                        setAuditLogs(logs);
+                                        setEntityToLink('');
+                                    } catch (err) {
+                                        setLinkError(err.message || 'Could not assign entity to case.');
+                                    }
+                                }}
+                            >
+                                Link Entity to Case
+                            </Button>
                         </div>
                     </div>
                 )}

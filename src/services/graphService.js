@@ -1,205 +1,275 @@
 // src/services/graphService.js
-import { supabase, isSupabaseConfigured } from './supabaseClient';
+import { apiRequest } from './apiClient';
 import { initialNodes, initialEdges } from '../data/mockData';
 
-export async function fetchGraphData() {
-  if (!isSupabaseConfigured) {
-    console.info('Supabase not configured in .env, using local initial graph data.');
-    return { nodes: initialNodes, edges: initialEdges, isFallback: true };
-  }
+const POSITIONS_STORAGE_KEY = 'ravel_node_positions';
+const REASONING_STORAGE_KEY = 'ravel_ai_reasoning';
 
+const DEFAULT_SEED_POSITIONS = {
+  'EMP-001': { x: 100, y: 150 },
+  'EMP-002': { x: 320, y: 80 },
+  'VEN-001': { x: 550, y: 80 },
+  'VEN-002': { x: 580, y: 320 },
+  'VEN-003': { x: 100, y: 440 },
+  'VEN-004': { x: 760, y: 420 },
+  'ACC-001': { x: 340, y: 320 },
+  'INV-001': { x: 760, y: 80 },
+  'INV-002': { x: 300, y: 520 },
+  'TXN-001': { x: 780, y: 260 },
+  'TXN-002': { x: 580, y: 460 },
+};
+
+function readStorageMap(key) {
   try {
-    const { data: nodesData, error: nodesError } = await supabase.from('nodes').select('*');
-    const { data: edgesData, error: edgesError } = await supabase.from('edges').select('*');
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
 
-    if (nodesError || edgesError) {
-      console.warn('Supabase fetch error, falling back to local initial graph data:', nodesError || edgesError);
-      return { nodes: initialNodes, edges: initialEdges, isFallback: true };
-    }
+function writeStorageMap(key, map) {
+  try {
+    localStorage.setItem(key, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
 
-    // If database tables are empty, seed with initial nodes & edges
-    if (!nodesData || nodesData.length === 0) {
-      console.info('Supabase nodes table is empty, seeding initial graph dataset...');
-      seedInitialData(initialNodes, initialEdges).catch((err) =>
-        console.warn('Could not complete background seeding:', err)
-      );
-      return { nodes: initialNodes, edges: initialEdges, isFallback: false };
-    }
+export function cacheEdgeReasoning(linkId, reasoning) {
+  if (!linkId || !reasoning) return;
+  const map = readStorageMap(REASONING_STORAGE_KEY);
+  map[String(linkId)] = reasoning;
+  writeStorageMap(REASONING_STORAGE_KEY, map);
+}
 
-    // Map database rows into React Flow format
-    const formattedNodes = (nodesData || []).map((node) => {
-      const metadata = typeof node.metadata === 'string'
-        ? JSON.parse(node.metadata)
-        : (node.metadata || {});
+function getCachedReasoning(linkId) {
+  const map = readStorageMap(REASONING_STORAGE_KEY);
+  return map[String(linkId)] || '';
+}
 
-      let position = { x: 100, y: 100 };
-      if (typeof node.position === 'string') {
-        try {
-          position = JSON.parse(node.position);
-        } catch {
-          // ignore
-        }
-      } else if (node.position && typeof node.position === 'object') {
-        position = node.position;
-      }
+function formatEntityTypeForUi(dbType) {
+  const upper = String(dbType || 'Entity').toUpperCase();
+  if (upper === 'EMPLOYEE') return 'Employee';
+  if (upper === 'VENDOR') return 'Vendor';
+  if (upper === 'INVOICE') return 'Invoice';
+  if (upper === 'TXN') return 'Txn';
+  if (upper === 'ACCOUNT') return 'Account';
+  return 'Entity';
+}
 
-      const label = node.label || metadata.label || `Entity #${node.id}`;
-      const type = node.type || metadata.type || 'Entity';
-      const riskScore = Number(node.risk_score ?? metadata.riskScore ?? 0);
-      const riskLevel = metadata.riskLevel || (riskScore >= 70 ? 'Critical' : riskScore >= 40 ? 'High' : 'Low');
+export function deriveRiskLevel(score) {
+  const num = Number(score || 0);
+  if (num >= 70) return 'Critical';
+  if (num >= 40) return 'High';
+  return 'Low';
+}
 
-      return {
-        id: String(node.id),
-        type: 'entityNode',
-        position,
-        data: {
-          label,
-          type,
-          dept: metadata.dept || node.role || '',
-          role: metadata.role || node.role || '',
-          gst: metadata.gst || node.gst || '',
-          riskScore,
-          riskLevel,
-          amount: metadata.amount || node.amount || '',
-          email: metadata.email || '',
-          pan: metadata.pan || '',
-          phone: metadata.phone || '',
-          bankAccount: metadata.bankAccount || '',
-          status: metadata.status || 'Active',
-          metadata,
-        },
-        label,
-        entityType: type,
-        role: metadata.role || node.role,
-        gst: metadata.gst || node.gst,
-        risk_score: riskScore,
-        amount: metadata.amount || node.amount,
-      };
-    });
+function mapEntityRowToNode(row, index, savedPositions) {
+  const id = String(row.entity_id);
+  const fallbackPos = DEFAULT_SEED_POSITIONS[id] || {
+    x: 120 + (index % 4) * 210,
+    y: 100 + Math.floor(index / 4) * 160,
+  };
+  const position = savedPositions[id] || fallbackPos;
 
-    const formattedEdges = (edgesData || []).map((edge) => {
-      const isSuggested = Boolean(edge.is_suggested);
-      const label = edge.label || (isSuggested ? 'Suggested' : 'Approved');
-      return {
-        id: String(edge.id),
-        source: String(edge.source),
-        target: String(edge.target),
-        type: 'edgeBadge',
-        data: {
-          label,
-          isSuggested,
-        },
-        label,
-        is_suggested: isSuggested,
-      };
-    });
+  const uiType = formatEntityTypeForUi(row.entity_type);
+  const riskScore = Number(row.risk_score ?? 0);
+  const riskLevel = deriveRiskLevel(riskScore);
 
-    return { nodes: formattedNodes, edges: formattedEdges, isFallback: false };
+  return {
+    id,
+    type: 'entityNode',
+    position,
+    data: {
+      label: row.name,
+      type: uiType,
+      dept: row.department || row.role_title || '',
+      role: row.role_title || row.department || '',
+      gst: row.gst_number || '',
+      phone: row.phone || '',
+      bankAccount: row.bank_account || '',
+      riskScore,
+      riskLevel,
+      amount: row.amount != null ? String(row.amount) : '',
+      date: row.invoice_date || '',
+      approverId: row.approver_id || '',
+      vendorId: row.vendor_id || '',
+      status: row.category || 'Active',
+      sender: uiType === 'Txn' ? row.category || '' : '',
+    },
+    label: row.name,
+    entityType: uiType,
+    role: row.role_title || row.department || '',
+    gst: row.gst_number || '',
+    risk_score: riskScore,
+    amount: row.amount != null ? String(row.amount) : '',
+  };
+}
+
+function mapRelationshipRowToEdge(row) {
+  const isSuggested = String(row.status).toUpperCase() === 'SUGGESTED';
+  const linkId = String(row.link_id);
+  const cachedReasoning = getCachedReasoning(linkId);
+  const relationLabel = row.label || (isSuggested ? 'Suggested' : 'Approved');
+
+  return {
+    id: linkId,
+    source: String(row.source_id),
+    target: String(row.target_id),
+    type: 'edgeBadge',
+    data: {
+      label: isSuggested ? 'Suggested' : 'Approved',
+      relation: relationLabel,
+      isSuggested,
+      amount: row.amount,
+      reasoning:
+        cachedReasoning ||
+        (isSuggested
+          ? `${relationLabel.replace(/_/g, ' ')}: ${row.source_name || row.source_id} linked with ${row.target_name || row.target_id}`
+          : undefined),
+    },
+    label: isSuggested ? 'Suggested' : 'Approved',
+    is_suggested: isSuggested,
+  };
+}
+
+export async function fetchGraphData() {
+  try {
+    const [entitiesRes, relsRes] = await Promise.all([
+      apiRequest('/entities'),
+      apiRequest('/relationships'),
+    ]);
+
+    const savedPositions = readStorageMap(POSITIONS_STORAGE_KEY);
+    const nodes = (entitiesRes.entities || []).map((row, idx) =>
+      mapEntityRowToNode(row, idx, savedPositions)
+    );
+    const edges = (relsRes.relationships || []).map(mapRelationshipRowToEdge);
+
+    return {
+      nodes,
+      edges,
+      counts: entitiesRes.counts || [],
+      relationshipSummary: relsRes.summary || [],
+      isFallback: false,
+    };
   } catch (err) {
-    console.warn('Graph service fetch exception, returning initial graph data:', err);
+    console.warn('MySQL API unavailable, falling back to local initial graph data:', err.message);
     return { nodes: initialNodes, edges: initialEdges, isFallback: true };
   }
 }
 
 export async function saveNode(node) {
-  if (!isSupabaseConfigured) return;
-  try {
-    const nodeData = node.data || {};
-    const metadata = {
-      dept: nodeData.dept || node.role || '',
-      role: nodeData.role || node.role || '',
-      gst: nodeData.gst || node.gst || '',
-      amount: nodeData.amount || node.amount || '',
-      riskLevel: nodeData.riskLevel || '',
-      email: nodeData.email || '',
-      pan: nodeData.pan || '',
-      phone: nodeData.phone || '',
-      bankAccount: nodeData.bankAccount || '',
-      status: nodeData.status || '',
-      ...(nodeData.metadata || {}),
-    };
-
-    const payload = {
-      id: String(node.id),
-      label: nodeData.label || node.label || `Entity #${node.id}`,
-      type: nodeData.type || node.type || 'Entity',
-      role: nodeData.role || nodeData.dept || node.role || '',
-      gst: nodeData.gst || node.gst || '',
-      risk_score: Number(nodeData.riskScore ?? node.risk_score ?? 0),
-      amount: parseFloat(String(nodeData.amount || node.amount || 0).replace(/[^0-9.]/g, '')) || 0,
-      position: typeof node.position === 'object' ? JSON.stringify(node.position) : (node.position || '{"x":100,"y":100}'),
-      metadata,
-    };
-
-    const { error } = await supabase.from('nodes').upsert(payload);
-    if (error) console.warn('Supabase saveNode notice:', error.message);
-  } catch (err) {
-    console.warn('Save node error:', err);
+  const nodeData = node.data || {};
+  if (node.position) {
+    updateNodePositionInDb(node.id, node.position);
   }
+
+  const payload = {
+    entity_id: String(node.id),
+    entity_type: nodeData.type || node.entityType || node.type || 'Vendor',
+    name: nodeData.label || node.label || `Entity #${node.id}`,
+    risk_score: Number(nodeData.riskScore ?? node.risk_score ?? 0),
+    department: nodeData.dept || null,
+    role_title: nodeData.role || nodeData.dept || null,
+    category: nodeData.status || nodeData.sender || null,
+    gst_number: nodeData.gst || node.gst || null,
+    phone: nodeData.phone || nodeData.metadata?.phone || null,
+    bank_account: nodeData.bankAccount || nodeData.metadata?.bank || null,
+    amount: nodeData.amount || node.amount || null,
+    approver_id: nodeData.approverId || node.approver_id || null,
+    vendor_id: nodeData.vendorId || node.vendor_id || null,
+    invoice_date: nodeData.date || nodeData.metadata?.date || null,
+  };
+
+  const res = await apiRequest('/entities', {
+    method: 'POST',
+    body: payload,
+  });
+
+  const savedPositions = readStorageMap(POSITIONS_STORAGE_KEY);
+  return mapEntityRowToNode(res.entity, 0, savedPositions);
 }
 
 export async function saveEdge(edge) {
-  if (!isSupabaseConfigured) return;
-  try {
-    const isSuggested = edge.data?.isSuggested ?? edge.is_suggested ?? false;
-    const label = edge.data?.label || edge.label || (isSuggested ? 'Suggested' : 'Approved');
+  const isSuggested = Boolean(edge.data?.isSuggested ?? edge.is_suggested ?? false);
+  const relationLabel =
+    edge.data?.relation || edge.data?.label || edge.label || (isSuggested ? 'SUGGESTED' : 'APPROVED');
 
-    const { error } = await supabase.from('edges').upsert({
-      id: String(edge.id),
-      source: String(edge.source),
-      target: String(edge.target),
-      label,
-      is_suggested: Boolean(isSuggested),
-    });
-    if (error) console.warn('Supabase saveEdge notice:', error.message);
-  } catch (err) {
-    console.warn('Save edge error:', err);
+  if (edge.data?.reasoning) {
+    cacheEdgeReasoning(edge.id, edge.data.reasoning);
   }
+
+  return apiRequest('/relationships', {
+    method: 'POST',
+    body: {
+      link_id: String(edge.id),
+      source_id: String(edge.source),
+      target_id: String(edge.target),
+      label: String(relationLabel).slice(0, 50),
+      status: isSuggested ? 'SUGGESTED' : 'APPROVED',
+      amount: edge.data?.amount || null,
+    },
+  });
+}
+
+export async function saveSuggestedEdges(discoveredEdges = []) {
+  if (!discoveredEdges || discoveredEdges.length === 0) return [];
+
+  const payload = discoveredEdges.map((e) => ({
+    link_id: String(e.id),
+    source_id: String(e.source),
+    target_id: String(e.target),
+    label: e.data?.relation || 'AI_SUGGESTED',
+    reasoning: e.data?.reasoning || '',
+  }));
+
+  const res = await apiRequest('/relationships/bulk-suggest', {
+    method: 'POST',
+    body: { suggestions: payload },
+  });
+
+  const created = res.created || [];
+  return created.map((row) => {
+    if (row.reasoning) {
+      cacheEdgeReasoning(row.link_id, row.reasoning);
+    }
+    return mapRelationshipRowToEdge(row);
+  });
+}
+
+export async function approveEdgeInDb(linkId) {
+  return apiRequest(`/relationships/${encodeURIComponent(linkId)}/approve`, {
+    method: 'PATCH',
+  });
+}
+
+export async function rejectEdgeInDb(linkId) {
+  return apiRequest(`/relationships/${encodeURIComponent(linkId)}/reject`, {
+    method: 'PATCH',
+  });
 }
 
 export async function deleteNodeFromDb(nodeId) {
-  if (!isSupabaseConfigured) return;
   try {
-    await supabase.from('nodes').delete().eq('id', String(nodeId));
-    await supabase.from('edges').delete().or(`source.eq.${nodeId},target.eq.${nodeId}`);
+    await apiRequest(`/entities/${encodeURIComponent(nodeId)}`, { method: 'DELETE' });
   } catch (err) {
-    console.warn('Delete node error:', err);
+    console.warn('Delete node error:', err.message);
   }
 }
 
 export async function deleteEdgeFromDb(edgeId) {
-  if (!isSupabaseConfigured) return;
   try {
-    await supabase.from('edges').delete().eq('id', String(edgeId));
+    await apiRequest(`/relationships/${encodeURIComponent(edgeId)}`, { method: 'DELETE' });
   } catch (err) {
-    console.warn('Delete edge error:', err);
+    console.warn('Delete edge error:', err.message);
   }
 }
 
 export async function updateNodePositionInDb(nodeId, position) {
-  if (!isSupabaseConfigured) return;
-  try {
-    await supabase
-      .from('nodes')
-      .update({
-        position: typeof position === 'object' ? JSON.stringify(position) : position,
-      })
-      .eq('id', String(nodeId));
-  } catch (err) {
-    console.warn('Update position error:', err);
-  }
-}
-
-export async function seedInitialData(nodes, edges) {
-  if (!isSupabaseConfigured) return;
-  try {
-    for (const node of nodes) {
-      await saveNode(node);
-    }
-    for (const edge of edges) {
-      await saveEdge(edge);
-    }
-  } catch (err) {
-    console.warn('Seed initial data error:', err);
-  }
+  if (!nodeId || !position) return;
+  const map = readStorageMap(POSITIONS_STORAGE_KEY);
+  map[String(nodeId)] = position;
+  writeStorageMap(POSITIONS_STORAGE_KEY, map);
 }

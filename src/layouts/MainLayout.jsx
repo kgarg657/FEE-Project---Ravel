@@ -27,11 +27,13 @@ function MainLayout({ children, currentPath, onNavigate, onLogout }) {
       >
         <Navbar onLogout={onLogout} />
 
-        <main
+                <main
           style={{
             flex: 1,
+            minWidth: 0,
             padding: '24px 32px',
             overflowY: 'auto',
+            overflowX: 'hidden',
             boxSizing: 'border-box',
           }}
         >

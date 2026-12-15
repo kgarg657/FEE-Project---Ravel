@@ -80,9 +80,15 @@ const Pagination = ({
                     |&lt;
                 </button>
 
-                {[1, 2, 3, totalPages].map((page) => (
+                                {Array.from(
+                    new Set(
+                        [1, 2, 3, totalPages]
+                            .map((p) => Number(p))
+                            .filter((p) => Number.isInteger(p) && p >= 1 && p <= Math.max(1, totalPages))
+                    )
+                ).map((page) => (
                     <button
-                        key={page}
+                        key={`page-${page}`}
                         type="button"
                         onClick={() => handlePageClick(page)}
                         style={{

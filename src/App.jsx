@@ -17,8 +17,14 @@ import {
   addEdge,
   approveEdge,
   rejectEdge,
+  updateEntityRiskScores,
 } from './store/graphSlice';
-import { saveNode, saveEdge, deleteEdgeFromDb } from './services/graphService';
+import {
+  saveNode,
+  saveEdge,
+  approveEdgeInDb,
+  rejectEdgeInDb,
+} from './services/graphService';
 
 export default function App() {
   const navigate = useNavigate();
@@ -40,20 +46,23 @@ export default function App() {
 
   const handleApproveEdge = async (edgeId) => {
     dispatch(approveEdge(edgeId));
-    const edge = edges.find((e) => String(e.id) === String(edgeId));
-    if (edge) {
-      await saveEdge({
-        ...edge,
-        data: { ...edge.data, isSuggested: false, label: 'Approved' },
-        is_suggested: false,
-        label: 'Approved',
-      });
+    try {
+      const res = await approveEdgeInDb(edgeId);
+      if (res?.updatedEntities) {
+        dispatch(updateEntityRiskScores(res.updatedEntities));
+      }
+    } catch (err) {
+      console.warn('MySQL approveEdge notice:', err.message);
     }
   };
 
   const handleRejectEdge = async (edgeId) => {
     dispatch(rejectEdge(edgeId));
-    await deleteEdgeFromDb(edgeId);
+    try {
+      await rejectEdgeInDb(edgeId);
+    } catch (err) {
+      console.warn('MySQL rejectEdge notice:', err.message);
+    }
   };
 
   const handleAddEntity = async (newEntity) => {

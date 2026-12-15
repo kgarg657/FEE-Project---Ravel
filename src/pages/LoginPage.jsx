@@ -5,7 +5,7 @@ import { useDispatch } from 'react-redux';
 import Card from '../components/Card';
 import Button from '../components/Button';
 import Logo from '../components/Logo';
-import { loginUser } from '../services/supabaseService';
+import { loginUser } from '../services/mysqlService';
 import { setUser } from '../store/authSlice';
 import './LoginPage.css';
 

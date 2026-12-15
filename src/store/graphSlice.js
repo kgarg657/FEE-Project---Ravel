@@ -24,13 +24,13 @@ const graphSlice = createSlice({
   name: 'graph',
   initialState: initialGraphState,
   reducers: {
-    // Populate store with nodes and edges fetched from Supabase
+    // Populate store with nodes and edges fetched from MySQL
     setGraphData: (state, action) => {
       const { nodes, edges } = action.payload;
       if (nodes && Array.isArray(nodes) && nodes.length > 0) {
         state.nodes = nodes.map(normalizeNode);
       }
-      if (edges && Array.isArray(edges) && edges.length > 0) state.edges = edges;
+      if (edges && Array.isArray(edges)) state.edges = edges;
       state.loading = false;
       state.error = null;
       syncLocalStorage(state.nodes, state.edges);
@@ -105,6 +105,25 @@ const graphSlice = createSlice({
       syncLocalStorage(null, state.edges);
     },
 
+    // Sync entity risk scores after transactional link approval (Use Case 5)
+    updateEntityRiskScores: (state, action) => {
+      const updates = Array.isArray(action.payload) ? action.payload : [];
+      for (const item of updates) {
+        const node = state.nodes.find((n) => String(n.id) === String(item.entity_id));
+        if (node) {
+          const score = Number(item.risk_score ?? 0);
+          const riskLevel = score >= 70 ? 'Critical' : score >= 40 ? 'High' : 'Low';
+          node.risk_score = score;
+          node.data = {
+            ...(node.data || {}),
+            riskScore: score,
+            riskLevel,
+          };
+        }
+      }
+      syncLocalStorage(state.nodes, null);
+    },
+
     // Track which node is clicked/opened in the NodeInspectorDrawer
     setSelectedNodeId: (state, action) => {
       state.selectedNodeId = action.payload;
@@ -131,6 +150,7 @@ export const {
   removeElements,
   approveEdge,
   rejectEdge,
+  updateEntityRiskScores,
   setSelectedNodeId,
   setGraphLoading,
   setGraphError,

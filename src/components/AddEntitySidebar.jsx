@@ -67,6 +67,23 @@ function AddEntitySidebar() {
       y: Math.floor(Math.random() * 300) + 150,
     };
 
+    // For Invoice entities, map selected Employee & Vendor targets for MySQL trg_invoice_check (Use Case 8)
+    let approverId = null;
+    let vendorId = null;
+    if (formData.type === 'Invoice' && formData.selectedTargetIds.length > 0) {
+      const selectedTargets = existingNodes.filter((n) =>
+        formData.selectedTargetIds.includes(n.id)
+      );
+      const empTarget = selectedTargets.find(
+        (n) => String(n.data?.type || n.type).toLowerCase() === 'employee'
+      );
+      const venTarget = selectedTargets.find(
+        (n) => String(n.data?.type || n.type).toLowerCase() === 'vendor'
+      );
+      approverId = empTarget ? String(empTarget.id) : null;
+      vendorId = venTarget ? String(venTarget.id) : null;
+    }
+
     // Construct React Flow formatted node object
     const newNode = {
       id: newNodeId,
@@ -81,6 +98,8 @@ function AddEntitySidebar() {
         riskScore: 30,
         riskLevel: 'Low',
         amount: formData.amount || '',
+        approverId,
+        vendorId,
         status: 'Active',
         metadata,
       },
@@ -89,13 +108,20 @@ function AddEntitySidebar() {
       gst: formData.gstNumber || '',
       risk_score: 30,
       amount: formData.amount || '',
+      approver_id: approverId,
+      vendor_id: vendorId,
     };
 
-    // 1. Dispatch Node to Redux Store
-    dispatch(addNode(newNode));
+    // 1. Persist Node to MySQL (runs trg_invoice_check validation before saving)
+    try {
+      await saveNode(newNode);
+    } catch (err) {
+      alert(err.message || 'Database rejected entity registration.');
+      return;
+    }
 
-    // 2. Persist Node to Supabase
-    await saveNode(newNode);
+    // 2. Dispatch Node to Redux Store
+    dispatch(addNode(newNode));
 
     // 3. Process Target Connections (Edges)
     if (formData.selectedTargetIds.length > 0) {
@@ -114,14 +140,18 @@ function AddEntitySidebar() {
         // Dispatch Edge to Redux Store
         dispatch(addEdge(newEdge));
 
-        // Persist Edge to Supabase
-        await saveEdge({
-          id: newEdge.id,
-          source: newEdge.source,
-          target: newEdge.target,
-          label: newEdge.data.label,
-          is_suggested: newEdge.data.isSuggested,
-        });
+        // Persist Edge to MySQL
+        try {
+          await saveEdge({
+            id: newEdge.id,
+            source: newEdge.source,
+            target: newEdge.target,
+            label: newEdge.data.label,
+            is_suggested: newEdge.data.isSuggested,
+          });
+        } catch (err) {
+          console.warn('Could not persist edge:', err.message);
+        }
       }
     }
 

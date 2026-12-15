@@ -17,7 +17,7 @@ import Modal from './Modal';
 import Button from './Button';
 import theme from '../theme';
 
-// Redux & Supabase imports
+// Redux & MySQL imports
 import {
   setGraphData,
   setNodes as setReduxNodes,
@@ -28,10 +28,13 @@ import {
   removeElements,
   approveEdge as approveEdgeAction,
   rejectEdge as rejectEdgeAction,
+  updateEntityRiskScores,
   setSelectedNodeId,
 } from '../store/graphSlice';
 import {
   saveEdge,
+  approveEdgeInDb,
+  rejectEdgeInDb,
   deleteNodeFromDb,
   deleteEdgeFromDb,
   updateNodePositionInDb,
@@ -132,23 +135,26 @@ function GraphCanvas({
   const handleApproveEdge = useCallback(
     async (edgeId) => {
       dispatch(approveEdgeAction(edgeId));
-      const edge = reduxEdges.find((e) => String(e.id) === String(edgeId));
-      if (edge) {
-        await saveEdge({
-          ...edge,
-          data: { ...edge.data, isSuggested: false, label: 'Approved' },
-          is_suggested: false,
-          label: 'Approved',
-        });
+      try {
+        const res = await approveEdgeInDb(edgeId);
+        if (res?.updatedEntities) {
+          dispatch(updateEntityRiskScores(res.updatedEntities));
+        }
+      } catch (err) {
+        console.warn('MySQL approveEdge notice:', err.message);
       }
     },
-    [dispatch, reduxEdges]
+    [dispatch]
   );
 
   const handleRejectEdge = useCallback(
     async (edgeId) => {
       dispatch(rejectEdgeAction(edgeId));
-      await deleteEdgeFromDb(edgeId);
+      try {
+        await rejectEdgeInDb(edgeId);
+      } catch (err) {
+        console.warn('MySQL rejectEdge notice:', err.message);
+      }
     },
     [dispatch]
   );

@@ -6,6 +6,8 @@ import AddEntitySidebar from '../components/AddEntitySidebar';
 import PendingLinkSuggestions from '../components/PendingLinkSuggestions';
 import NodeInspectorDrawer from '../components/NodeInspectorDrawer';
 import aiService from '../services/aiService';
+import { saveSuggestedEdges } from '../services/graphService';
+import { getSharedIdentifiers } from '../services/mysqlService';
 import theme from '../theme';
 
 export default function InvestigationCanvas({
@@ -114,11 +116,92 @@ export default function InvestigationCanvas({
     });
 
   const handleRunAIDiscovery = async () => {
-    const newDiscoveredEdges = await aiService.discoverHiddenLinks(nodes, edges);
-    if (newDiscoveredEdges && newDiscoveredEdges.length > 0) {
-      setEdges((prev) => [...prev, ...newDiscoveredEdges]);
-    } else {
+    const aiDiscovered = await aiService.discoverHiddenLinks(nodes, edges);
+    const existingKeys = new Set();
+    edges.forEach((e) => {
+      existingKeys.add(`${e.source}-${e.target}`);
+      existingKeys.add(`${e.target}-${e.source}`);
+    });
+    (aiDiscovered || []).forEach((e) => {
+      existingKeys.add(`${e.source}-${e.target}`);
+      existingKeys.add(`${e.target}-${e.source}`);
+    });
+
+    // Complement AI scan with SQL Use Case 4 Shared Identifier Detection (phone, GST, bank account)
+    const sqlSuggestions = [];
+    try {
+      const shared = await getSharedIdentifiers();
+      (shared.sharedPhones || []).forEach((row, idx) => {
+        if (!existingKeys.has(`${row.entity_1}-${row.entity_2}`)) {
+          sqlSuggestions.push({
+            id: `LNK-PHN-${Date.now()}-${idx}`,
+            source: String(row.entity_1),
+            target: String(row.entity_2),
+            type: 'edgeBadge',
+            data: {
+              isSuggested: true,
+              label: 'Suggested',
+              relation: 'SHARED_PHONE',
+              reasoning: `Shared Telephone Match (${row.shared_phone}) between ${row.name_1} and ${row.name_2}`,
+            },
+          });
+          existingKeys.add(`${row.entity_1}-${row.entity_2}`);
+        }
+      });
+      (shared.sharedGstPairs || []).forEach((row, idx) => {
+        if (!existingKeys.has(`${row.entity_1}-${row.entity_2}`)) {
+          sqlSuggestions.push({
+            id: `LNK-GST-${Date.now()}-${idx}`,
+            source: String(row.entity_1),
+            target: String(row.entity_2),
+            type: 'edgeBadge',
+            data: {
+              isSuggested: true,
+              label: 'Suggested',
+              relation: 'SHARED_GST',
+              reasoning: `Shared GSTIN Match (${row.shared_gst}) between ${row.name_1} and ${row.name_2}`,
+            },
+          });
+          existingKeys.add(`${row.entity_1}-${row.entity_2}`);
+        }
+      });
+      (shared.sharedBankPairs || []).forEach((row, idx) => {
+        if (!existingKeys.has(`${row.entity_1}-${row.entity_2}`)) {
+          sqlSuggestions.push({
+            id: `LNK-BNK-${Date.now()}-${idx}`,
+            source: String(row.entity_1),
+            target: String(row.entity_2),
+            type: 'edgeBadge',
+            data: {
+              isSuggested: true,
+              label: 'Suggested',
+              relation: 'SHARED_BANK',
+              reasoning: `Shared Bank Account (${row.shared_bank_account}) between ${row.name_1} and ${row.name_2}`,
+            },
+          });
+          existingKeys.add(`${row.entity_1}-${row.entity_2}`);
+        }
+      });
+    } catch {
+      // ignore if backend unavailable
+    }
+
+    const combined = [...(aiDiscovered || []), ...sqlSuggestions];
+    if (combined.length === 0) {
       alert('AI Scan complete: No unlinked relationships detected among current nodes.');
+      return;
+    }
+
+    try {
+      const persistedEdges = await saveSuggestedEdges(combined);
+      if (persistedEdges.length > 0) {
+        setEdges((prev) => [...prev, ...persistedEdges]);
+      } else {
+        alert('AI Scan complete: All discovered relationships are already recorded or previously rejected.');
+      }
+    } catch (err) {
+      console.warn('Could not persist AI suggestions to MySQL, adding locally:', err.message);
+      setEdges((prev) => [...prev, ...combined]);
     }
   };
 

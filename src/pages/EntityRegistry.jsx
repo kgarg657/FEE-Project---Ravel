@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import EntityRegistryHeader from '../components/entityregistry/EntityRegistryHeader';
 import UnifiedEntityList from '../components/entityregistry/UnifiedEntityList';
@@ -8,9 +8,9 @@ import Modal from '../components/Modal';
 import Button from '../components/Button';
 import theme from '../theme';
 
-// Redux & Supabase Actions
-import { addNode, addEdge } from '../store/graphSlice';
-import { saveNode, saveEdge } from '../services/graphService';
+// Redux & MySQL Actions
+import { addNode, addEdge, setGraphData } from '../store/graphSlice';
+import { fetchGraphData, saveNode, saveEdge } from '../services/graphService';
 
 export default function EntityRegistry({
   nodes: parentNodes,
@@ -26,6 +26,20 @@ export default function EntityRegistry({
 
   const nodes = parentNodes && parentNodes.length > 0 ? parentNodes : reduxNodes;
   const edges = parentEdges && parentEdges.length > 0 ? parentEdges : reduxEdges;
+
+  useEffect(() => {
+    let mounted = true;
+    async function syncEntitiesFromMySql() {
+      const { nodes: dbNodes, edges: dbEdges, isFallback } = await fetchGraphData();
+      if (mounted && !isFallback && dbNodes && dbNodes.length > 0) {
+        dispatch(setGraphData({ nodes: dbNodes, edges: dbEdges }));
+      }
+    }
+    syncEntitiesFromMySql();
+    return () => {
+      mounted = false;
+    };
+  }, [dispatch]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedType, setSelectedType] = useState('');
@@ -104,6 +118,7 @@ export default function EntityRegistry({
       y: Math.floor(Math.random() * 300) + 100,
     };
 
+    const meta = newEntityData.metadata || {};
     const newNode = {
       id: newNodeId,
       type: 'entityNode',
@@ -111,27 +126,27 @@ export default function EntityRegistry({
       data: {
         label: newEntityData.label || newEntityData.name,
         type: newEntityData.type || 'Vendor',
-        gst: newEntityData.gst || '',
-        dept: newEntityData.dept || '',
-        amount: newEntityData.amount || null,
+        gst: newEntityData.gst || meta.gst || '',
+        dept: newEntityData.dept || meta.dept || '',
+        bankAccount: meta.bank || '',
+        date: meta.date || '',
+        amount: newEntityData.amount || meta.amount || null,
         riskScore: newEntityData.riskScore || 20,
-        status: 'Active',
+        status: newEntityData.status || 'Active',
+        metadata: meta,
       },
     };
 
+    // Persist to MySQL DB first (enforces trg_invoice_check trigger on INVOICE)
+    try {
+      await saveNode(newNode);
+    } catch (err) {
+      alert(err.message || 'Database rejected entity registration.');
+      return;
+    }
+
     // Dispatch to Redux
     dispatch(addNode(newNode));
-
-    // Persist to Supabase DB
-    await saveNode({
-      id: newNode.id,
-      label: newNode.data.label,
-      type: newNode.data.type,
-      role: newNode.data.dept,
-      gst: newNode.data.gst,
-      risk_score: newNode.data.riskScore,
-      position: randomPosition,
-    });
 
     // Handle target edges if created simultaneously
     if (newEntityData.targetIds && newEntityData.targetIds.length > 0) {
@@ -144,22 +159,22 @@ export default function EntityRegistry({
           data: { isSuggested: true, label: 'Suggested' },
         };
         dispatch(addEdge(newEdge));
-        await saveEdge({
-          id: newEdge.id,
-          source: newEdge.source,
-          target: newEdge.target,
-          label: 'Suggested',
-          is_suggested: true,
-        });
+        try {
+          await saveEdge({
+            id: newEdge.id,
+            source: newEdge.source,
+            target: newEdge.target,
+            label: 'Suggested',
+            is_suggested: true,
+          });
+        } catch (err) {
+          console.warn('Could not persist edge:', err.message);
+        }
       }
-    }
-
-    if (onAddEntity) {
-      onAddEntity(newEntityData);
     }
   };
 
-  return (
+    return (
     <div
       style={{
         display: 'flex',
@@ -171,6 +186,8 @@ export default function EntityRegistry({
         backgroundColor: theme.colors.bg,
         minHeight: '100vh',
         width: '100%',
+        minWidth: 0,
+        overflowX: 'hidden',
       }}
     >
       <EntityRegistryHeader />
@@ -178,10 +195,11 @@ export default function EntityRegistry({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: '1fr 300px',
+          gridTemplateColumns: 'minmax(0, 1fr) 300px',
           gap: '20px',
           alignItems: 'start',
           width: '100%',
+          minWidth: 0,
         }}
       >
         <UnifiedEntityList
@@ -200,6 +218,7 @@ export default function EntityRegistry({
         {/* Dynamic statistics calculated directly from live nodes and edges */}
         <RegistrySidebar nodes={nodes} edges={edges} />
       </div>
+
 
       <RegisterEntityModal
         isOpen={isModalOpen}

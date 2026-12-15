@@ -16,7 +16,14 @@ import Modal from '../components/Modal';
 import theme from '../theme';
 
 import { updateProfile, updateDisplay, updateNotifications, updateRule } from '../store/settingsSlice';
-import { getUserSettings, updateUserSettings } from '../services/supabaseService';
+import {
+    getUserSettings,
+    updateUserSettings,
+    updateAuditorProfile,
+    changeAuditorPassword,
+    getAuthSummary,
+    getAuditLogs,
+} from '../services/mysqlService';
 
 export default function Settings() {
     const dispatch = useDispatch();
@@ -34,8 +41,10 @@ export default function Settings() {
     const [page, setPage] = useState(1);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [totalAccounts, setTotalAccounts] = useState(1);
+    const [auditTrail, setAuditTrail] = useState([]);
 
-    // 2. Sync logged-in user profile & fetch their specific settings
+    // 2. Sync logged-in user profile & fetch their settings + audit logs
     useEffect(() => {
         async function loadSettings() {
             setLoading(true);
@@ -62,13 +71,18 @@ export default function Settings() {
                     }
                 }
             }
+
+            const [authSum, logs] = await Promise.all([getAuthSummary(), getAuditLogs(6)]);
+            if (authSum?.totalAccounts) setTotalAccounts(authSum.totalAccounts);
+            if (Array.isArray(logs)) setAuditTrail(logs);
+
             setLoading(false);
         }
         loadSettings();
     }, [dispatch, currentUserId, currentUser]);
 
-    // 3. Helper to sync updates to Supabase database per User ID
-    const saveToSupabase = async (updatedDisplay, updatedProfile, updatedNotifs, updatedRules) => {
+    // 3. Helper to sync updates locally & sync profile fields to MySQL auditor_account
+    const saveToSettingsStore = async (updatedDisplay, updatedProfile, updatedNotifs, updatedRules, syncProfileToDb = false) => {
         if (!currentUserId) return;
         setSaving(true);
         const ruleSensitivityPayload = {
@@ -79,6 +93,17 @@ export default function Settings() {
         const themePrefsPayload = updatedDisplay || display;
 
         await updateUserSettings(currentUserId, ruleSensitivityPayload, themePrefsPayload);
+        if (syncProfileToDb && updatedProfile) {
+            try {
+                await updateAuditorProfile({
+                    auditorId: currentUserId,
+                    fullName: updatedProfile.name,
+                    email: updatedProfile.email,
+                });
+            } catch (err) {
+                console.warn('Could not sync profile to MySQL:', err.message);
+            }
+        }
         setSaving(false);
     };
 
@@ -91,7 +116,7 @@ export default function Settings() {
     const handleUpdateRule = (id, key, val) => {
         dispatch(updateRule({ id, key, val }));
         const updatedRules = rules.map(r => r.id === id ? { ...r, [key]: val } : r);
-        saveToSupabase(display, profile, notifs, updatedRules);
+        saveToSettingsStore(display, profile, notifs, updatedRules);
     };
 
     const paginatedRules = rules.slice((page - 1) * 4, page * 4);
@@ -158,7 +183,7 @@ export default function Settings() {
                     <h1 className="font-bold tracking-tight m-0 p-0 leading-tight" style={{ fontSize: '1.4rem', color: display.dark ? '#ffffff' : '#0f172a' }}>
                         Platform Settings & Configurations
                     </h1>
-                    {saving && <span className="text-xs text-blue-400 animate-pulse">Syncing with Supabase...</span>}
+                    {saving && <span className="text-xs text-blue-400 animate-pulse">Syncing changes...</span>}
                 </div>
                 <p className="font-normal mt-1 mb-0" style={{ fontSize: '0.85rem', color: display.dark ? '#94a3b8' : '#475569' }}>
                     Logged in: {displayName} ({displayRole})
@@ -180,7 +205,7 @@ export default function Settings() {
                                 onChange={e => {
                                     const updated = { ...profile, name: e.target.value };
                                     dispatch(updateProfile({ name: e.target.value }));
-                                    saveToSupabase(display, updated, notifs, rules);
+                                    saveToSettingsStore(display, updated, notifs, rules, true);
                                 }}
                             />
                             <div className="flex flex-col gap-0.5">
@@ -197,7 +222,7 @@ export default function Settings() {
                                 onChange={e => {
                                     const updated = { ...profile, email: e.target.value };
                                     dispatch(updateProfile({ email: e.target.value }));
-                                    saveToSupabase(display, updated, notifs, rules);
+                                    saveToSettingsStore(display, updated, notifs, rules, true);
                                 }}
                             />
                             <div className="pt-0.5">
@@ -216,7 +241,7 @@ export default function Settings() {
                                 onChange={v => {
                                     const updated = { ...display, dark: v };
                                     dispatch(updateDisplay({ dark: v }));
-                                    saveToSupabase(updated, profile, notifs, rules);
+                                    saveToSettingsStore(updated, profile, notifs, rules);
                                 }}
                             />
                             <ColorPicker
@@ -225,7 +250,7 @@ export default function Settings() {
                                 onChange={v => {
                                     const updated = { ...display, color: v };
                                     dispatch(updateDisplay({ color: v }));
-                                    saveToSupabase(updated, profile, notifs, rules);
+                                    saveToSettingsStore(updated, profile, notifs, rules);
                                 }}
                             />
                             <Slider
@@ -236,7 +261,7 @@ export default function Settings() {
                                 onChange={v => {
                                     const updated = { ...display, font: v };
                                     dispatch(updateDisplay({ font: v }));
-                                    saveToSupabase(updated, profile, notifs, rules);
+                                    saveToSettingsStore(updated, profile, notifs, rules);
                                 }}
                             />
                         </div>
@@ -251,7 +276,7 @@ export default function Settings() {
                                 onChange={v => {
                                     const updated = { ...notifs, cases: v };
                                     dispatch(updateNotifications({ cases: v }));
-                                    saveToSupabase(display, profile, updated, rules);
+                                    saveToSettingsStore(display, profile, updated, rules);
                                 }}
                             />
                             <Checkbox
@@ -261,7 +286,7 @@ export default function Settings() {
                                 onChange={v => {
                                     const updated = { ...notifs, critical: v };
                                     dispatch(updateNotifications({ critical: v }));
-                                    saveToSupabase(display, profile, updated, rules);
+                                    saveToSettingsStore(display, profile, updated, rules);
                                 }}
                             />
                             <Checkbox
@@ -271,7 +296,7 @@ export default function Settings() {
                                 onChange={v => {
                                     const updated = { ...notifs, suggestions: v };
                                     dispatch(updateNotifications({ suggestions: v }));
-                                    saveToSupabase(display, profile, updated, rules);
+                                    saveToSettingsStore(display, profile, updated, rules);
                                 }}
                             />
                             <div className="flex items-center gap-3 mt-0.5 pl-0.5">
@@ -282,7 +307,7 @@ export default function Settings() {
                                     onChange={v => {
                                         const updated = { ...notifs, email: v };
                                         dispatch(updateNotifications({ email: v }));
-                                        saveToSupabase(display, profile, updated, rules);
+                                        saveToSettingsStore(display, profile, updated, rules);
                                     }}
                                 />
                                 <Checkbox
@@ -292,7 +317,7 @@ export default function Settings() {
                                     onChange={v => {
                                         const updated = { ...notifs, inApp: v };
                                         dispatch(updateNotifications({ inApp: v }));
-                                        saveToSupabase(display, profile, updated, rules);
+                                        saveToSettingsStore(display, profile, updated, rules);
                                     }}
                                 />
                             </div>
@@ -318,7 +343,7 @@ export default function Settings() {
                         <div className="flex flex-col gap-2" style={{ fontSize: `${display.font}px` }}>
                             <div className="flex justify-between"><span className="text-gray-400">Configured Rules:</span><span className="font-semibold" style={{ color: display.color }}>{rules.length}</span></div>
                             <div className="flex justify-between"><span className="text-gray-400">Active Rules:</span><span className="font-semibold" style={{ color: display.color }}>{rules.filter(r => r.active).length}</span></div>
-                            <div className="flex justify-between"><span className="text-gray-400">User Accounts:</span><span className="font-semibold" style={{ color: display.color }}>1 (Active)</span></div>
+                            <div className="flex justify-between"><span className="text-gray-400">User Accounts:</span><span className="font-semibold" style={{ color: display.color }}>{totalAccounts} (Active)</span></div>
                         </div>
                     </Card>
 
@@ -326,7 +351,9 @@ export default function Settings() {
                         <div className="flex flex-col justify-between" style={{ minHeight: '94px', fontSize: `${display.font}px` }}>
                             <ul className="flex flex-col gap-1 text-gray-400" style={{ fontSize: `${display.font * 0.85}px` }}>
                                 <li>User {displayName} session active</li>
-                                <li>Platform loaded successfully</li>
+                                {auditTrail.slice(0, 4).map((log) => (
+                                    <li key={log.log_id}>{log.action}</li>
+                                ))}
                             </ul>
                         </div>
                     </Card>
@@ -341,14 +368,25 @@ export default function Settings() {
 
             {/* Password Modal */}
             <Modal isOpen={pwdModal} onClose={() => { setPwdModal(false); setCurrentPwd(''); setNewPwd(''); setConfirmPwd(''); }} title="Change Account Password" width="420px">
-                <form onSubmit={e => {
+                <form onSubmit={async e => {
                     e.preventDefault();
                     if (isPasswordValid) {
-                        setPwdModal(false);
-                        setCurrentPwd('');
-                        setNewPwd('');
-                        setConfirmPwd('');
-                        alert('Password updated successfully!');
+                        try {
+                            if (currentUserId) {
+                                await changeAuditorPassword({
+                                    auditorId: currentUserId,
+                                    currentPassword: currentPwd,
+                                    newPassword: newPwd,
+                                });
+                            }
+                            setPwdModal(false);
+                            setCurrentPwd('');
+                            setNewPwd('');
+                            setConfirmPwd('');
+                            alert('Password updated successfully!');
+                        } catch (err) {
+                            alert(err.message || 'Failed to update password.');
+                        }
                     }
                 }} className="flex flex-col gap-2" style={{ accentColor: display.color, fontSize: `${display.font}px` }}>
                     <Input label="Current Password" type="password" value={currentPwd} onChange={e => setCurrentPwd(e.target.value)} required />
