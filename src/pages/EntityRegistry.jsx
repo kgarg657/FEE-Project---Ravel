@@ -180,9 +180,11 @@ export default function EntityRegistry({
         id: String(node.id),
         type: nodeType,
         name: getLabel(node),
-        keyIdentifiers: `GST: ${node.data?.gst || node.gst || 'N/A'}\nDept: ${
+                keyIdentifiers: `GST: ${node.data?.gst || node.gst || 'N/A'}\nDept: ${
           node.data?.dept || node.role || 'N/A'
-        }\nAmt: ${node.data?.amount ? `$${node.data.amount}` : 'N/A'}`,
+        }\nBank: ${node.data?.bankAccount || 'N/A'}\nAmt: ${
+          node.data?.amount ? `$${node.data.amount}` : 'N/A'
+        }`,
         status,
         flagReasons,
         linkedInvoices,
@@ -221,7 +223,12 @@ export default function EntityRegistry({
 
   // 4. Handle registering new entity from table modal
   const handleRegisterNewEntity = async (newEntityData) => {
-    const newNodeId = `node-${Date.now()}`;
+        const newNodeId = String(newEntityData.id || `node-${Date.now()}`);
+
+    if (nodes.some((n) => String(n.id).toLowerCase() === newNodeId.toLowerCase())) {
+      alert(`An entity with ID "${newNodeId}" already exists. Use a different ID.`);
+      return;
+    }
     const randomPosition = {
       x: Math.floor(Math.random() * 400) + 100,
       y: Math.floor(Math.random() * 300) + 100,

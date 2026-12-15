@@ -10,25 +10,32 @@ import theme from '../theme';
 import { addNode, addEdge } from "../store/graphSlice";
 import { saveNode, saveEdge } from "../services/graphService";
 
+const ID_PREFIX = { Employee: 'EMP', Vendor: 'VEN', Invoice: 'INV', Txn: 'TXN' };
+
+const EMPTY_FORM = {
+  type: 'Vendor',
+  name: '',
+  gstNumber: '',
+  bankAccount: '',
+  employeeId: '',
+  department: '',
+  invoiceNumber: '',
+  amount: '',
+  txnHash: '',
+  selectedTargetIds: [],
+  linkType: 'suggested',
+};
+
+const cleanEmployeeId = (raw) =>
+  String(raw || '').trim().toUpperCase().replace(/\s+/g, '').slice(0, 32);
+
 function AddEntitySidebar() {
   const dispatch = useDispatch();
 
   // Read live nodes from Redux store for target connection list
   const existingNodes = useSelector((state) => state.graph.nodes || []);
 
-  const [formData, setFormData] = useState({
-    type: 'Vendor',
-    name: '',
-    gstNumber: '',
-    employeeId: '',
-    department: '',
-    invoiceNumber: '',
-    amount: '',
-    txnHash: '',
-    selectedTargetIds: [],
-    linkType: 'suggested',
-  });
-
+  const [formData, setFormData] = useState(EMPTY_FORM);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
   const handleChange = (field, value) => {
@@ -45,41 +52,72 @@ function AddEntitySidebar() {
     });
   };
 
+  const getSelectedTargets = () =>
+    existingNodes.filter((n) => formData.selectedTargetIds.includes(n.id));
+
+  const typeOf = (n) => String(n.data?.type || n.type).toLowerCase();
+
   const handlePreSubmit = (e) => {
     e.preventDefault();
+
     if (!formData.name.trim()) {
       alert('Please enter an Entity Name / Label');
       return;
     }
+
+    if (formData.type === 'Employee') {
+      const empId = cleanEmployeeId(formData.employeeId);
+      if (!empId) {
+        alert('Please enter an Employee ID');
+        return;
+      }
+      if (existingNodes.some((n) => String(n.id).toLowerCase() === empId.toLowerCase())) {
+        alert(`An entity with ID "${empId}" already exists. Use a different Employee ID.`);
+        return;
+      }
+    }
+
+    // The database trigger requires every invoice to have an Employee approver and a Vendor
+    if (formData.type === 'Invoice') {
+      const targets = getSelectedTargets();
+      const hasEmployee = targets.some((n) => typeOf(n) === 'employee');
+      const hasVendor = targets.some((n) => typeOf(n) === 'vendor');
+      if (!hasEmployee || !hasVendor) {
+        alert('An invoice must be connected to at least one Employee (approver) and one Vendor.');
+        return;
+      }
+    }
+
     setShowConfirmModal(true);
   };
 
   const handleConfirmAdd = async () => {
+    const bank = formData.bankAccount.trim();
+
     let metadata = {};
-    if (formData.type === 'Vendor') metadata = { gst: formData.gstNumber };
-    if (formData.type === 'Employee') metadata = { empId: formData.employeeId, dept: formData.department };
+    if (formData.type === 'Vendor') metadata = { gst: formData.gstNumber, bank };
+    if (formData.type === 'Employee') metadata = { empId: cleanEmployeeId(formData.employeeId), dept: formData.department, bank };
     if (formData.type === 'Invoice') metadata = { invoiceNo: formData.invoiceNumber, amount: formData.amount };
     if (formData.type === 'Txn') metadata = { txnHash: formData.txnHash, amount: formData.amount };
 
-    const newNodeId = `node-${Date.now()}`;
+    // Employees keep the ID typed in the form; other types get a readable generated ID
+    const newNodeId =
+      formData.type === 'Employee'
+        ? cleanEmployeeId(formData.employeeId)
+        : `${ID_PREFIX[formData.type] || 'ENT'}-${String(Date.now()).slice(-6)}`;
+
     const randomPosition = {
       x: Math.floor(Math.random() * 400) + 150,
       y: Math.floor(Math.random() * 300) + 150,
     };
 
-    // For Invoice entities, map selected Employee & Vendor targets for MySQL trg_invoice_check (Use Case 8)
+    // For Invoice entities, map selected Employee & Vendor targets for MySQL trg_invoice_check
     let approverId = null;
     let vendorId = null;
-    if (formData.type === 'Invoice' && formData.selectedTargetIds.length > 0) {
-      const selectedTargets = existingNodes.filter((n) =>
-        formData.selectedTargetIds.includes(n.id)
-      );
-      const empTarget = selectedTargets.find(
-        (n) => String(n.data?.type || n.type).toLowerCase() === 'employee'
-      );
-      const venTarget = selectedTargets.find(
-        (n) => String(n.data?.type || n.type).toLowerCase() === 'vendor'
-      );
+    if (formData.type === 'Invoice') {
+      const selectedTargets = getSelectedTargets();
+      const empTarget = selectedTargets.find((n) => typeOf(n) === 'employee');
+      const venTarget = selectedTargets.find((n) => typeOf(n) === 'vendor');
       approverId = empTarget ? String(empTarget.id) : null;
       vendorId = venTarget ? String(venTarget.id) : null;
     }
@@ -90,11 +128,12 @@ function AddEntitySidebar() {
       type: 'entityNode', // MUST remain 'entityNode' for React Flow styling
       position: randomPosition,
       data: {
-        label: formData.name,
-        type: formData.type, // Entity category stored cleanly inside data
+        label: formData.name.trim(),
+        type: formData.type,
         role: formData.department || formData.type,
         dept: formData.department || '',
         gst: formData.gstNumber || '',
+        bankAccount: bank,
         riskScore: 30,
         riskLevel: 'Low',
         amount: formData.amount || '',
@@ -103,7 +142,7 @@ function AddEntitySidebar() {
         status: 'Active',
         metadata,
       },
-      label: formData.name,
+      label: formData.name.trim(),
       role: formData.department || formData.type,
       gst: formData.gstNumber || '',
       risk_score: 30,
@@ -123,56 +162,44 @@ function AddEntitySidebar() {
     // 2. Dispatch Node to Redux Store
     dispatch(addNode(newNode));
 
-    // 3. Process Target Connections (Edges)
-    if (formData.selectedTargetIds.length > 0) {
-      for (const targetId of formData.selectedTargetIds) {
-        const newEdge = {
-          id: `edge-${Date.now()}-${targetId}`,
-          source: newNodeId,
-          target: targetId,
-          type: 'edgeBadge',
-          data: {
-            isSuggested: formData.linkType === 'suggested',
-            label: formData.linkType === 'suggested' ? 'Suggested' : 'Approved',
-          },
-        };
+    // 3. Process Target Connections (Edges). IDs stay short: the database limit is 32 characters.
+    for (const [index, targetId] of formData.selectedTargetIds.entries()) {
+      const edgeId = `LNK-${String(Date.now()).slice(-9)}-${index}`;
+      const isSuggested = formData.linkType === 'suggested';
+      const newEdge = {
+        id: edgeId,
+        source: newNodeId,
+        target: targetId,
+        type: 'edgeBadge',
+        data: {
+          isSuggested,
+          label: isSuggested ? 'Suggested' : 'Approved',
+        },
+        is_suggested: isSuggested,
+      };
 
-        // Dispatch Edge to Redux Store
-        dispatch(addEdge(newEdge));
+      dispatch(addEdge(newEdge));
 
-        // Persist Edge to MySQL
-        try {
-          await saveEdge({
-            id: newEdge.id,
-            source: newEdge.source,
-            target: newEdge.target,
-            label: newEdge.data.label,
-            is_suggested: newEdge.data.isSuggested,
-          });
-        } catch (err) {
-          console.warn('Could not persist edge:', err.message);
-        }
+      try {
+        await saveEdge({
+          id: newEdge.id,
+          source: newEdge.source,
+          target: newEdge.target,
+          label: newEdge.data.label,
+          is_suggested: isSuggested,
+        });
+      } catch (err) {
+        console.warn('Could not persist edge:', err.message);
       }
     }
 
     setShowConfirmModal(false);
-    setFormData({
-      type: 'Vendor',
-      name: '',
-      gstNumber: '',
-      employeeId: '',
-      department: '',
-      invoiceNumber: '',
-      amount: '',
-      txnHash: '',
-      selectedTargetIds: [],
-      linkType: 'suggested',
-    });
+    setFormData(EMPTY_FORM);
   };
 
-  const selectedTargetNames = existingNodes
-    .filter((n) => formData.selectedTargetIds.includes(n.id))
-    .map((n) => `${n.data?.type || n.type}: ${n.data?.label || n.label}`);
+  const selectedTargetNames = getSelectedTargets().map(
+    (n) => `${n.data?.type || n.type}: ${n.data?.label || n.label}`
+  );
 
   return (
     <>
@@ -202,29 +229,45 @@ function AddEntitySidebar() {
           />
 
           {formData.type === 'Vendor' && (
-            <Input
-              label="GST Registration Number"
-              placeholder="07AAAAA0000A1Z5"
-              value={formData.gstNumber}
-              onChange={(e) => handleChange('gstNumber', e.target.value)}
-            />
+            <>
+              <Input
+                label="GST Registration Number"
+                placeholder="07AAAAA0000A1Z5"
+                value={formData.gstNumber}
+                onChange={(e) => handleChange('gstNumber', e.target.value)}
+              />
+              <Input
+                label="Bank Account Ref"
+                placeholder="AC-9908123"
+                value={formData.bankAccount}
+                onChange={(e) => handleChange('bankAccount', e.target.value)}
+              />
+            </>
           )}
 
           {formData.type === 'Employee' && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <Input
+                  label="Employee ID"
+                  placeholder="EMP-9021"
+                  value={formData.employeeId}
+                  onChange={(e) => handleChange('employeeId', e.target.value)}
+                />
+                <Input
+                  label="Department"
+                  placeholder="Procurement"
+                  value={formData.department}
+                  onChange={(e) => handleChange('department', e.target.value)}
+                />
+              </div>
               <Input
-                label="Employee ID"
-                placeholder="EMP-9021"
-                value={formData.employeeId}
-                onChange={(e) => handleChange('employeeId', e.target.value)}
+                label="Bank Account Ref"
+                placeholder="AC-9908123"
+                value={formData.bankAccount}
+                onChange={(e) => handleChange('bankAccount', e.target.value)}
               />
-              <Input
-                label="Department"
-                placeholder="Procurement"
-                value={formData.department}
-                onChange={(e) => handleChange('department', e.target.value)}
-              />
-            </div>
+            </>
           )}
 
           {formData.type === 'Invoice' && (
@@ -264,6 +307,7 @@ function AddEntitySidebar() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             <label style={{ fontSize: '11px', color: theme.colors.textSecondary, fontFamily: theme.fonts.sans }}>
               Connect To Nodes ({formData.selectedTargetIds.length} selected)
+              {formData.type === 'Invoice' ? ' (needs 1 Employee + 1 Vendor)' : ''}
             </label>
 
             <div
@@ -360,7 +404,8 @@ function AddEntitySidebar() {
               <div><strong style={{ color: theme.colors.textSecondary }}>Category:</strong> {formData.type}</div>
               <div><strong style={{ color: theme.colors.textSecondary }}>Name/ID:</strong> {formData.name}</div>
               {formData.gstNumber && <div><strong style={{ color: theme.colors.textSecondary }}>GST:</strong> {formData.gstNumber}</div>}
-              {formData.employeeId && <div><strong style={{ color: theme.colors.textSecondary }}>Emp ID:</strong> {formData.employeeId} ({formData.department})</div>}
+              {formData.employeeId && <div><strong style={{ color: theme.colors.textSecondary }}>Emp ID:</strong> {cleanEmployeeId(formData.employeeId)}{formData.department ? ` (${formData.department})` : ''}</div>}
+              {formData.bankAccount && <div><strong style={{ color: theme.colors.textSecondary }}>Bank:</strong> {formData.bankAccount}</div>}
               {formData.amount && <div><strong style={{ color: theme.colors.textSecondary }}>Amount:</strong> ${formData.amount}</div>}
 
               <div>
