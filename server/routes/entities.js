@@ -5,13 +5,13 @@ const router = express.Router();
 
 function normalizeEntityType(rawType) {
   const upper = String(rawType || 'VENDOR').trim().toUpperCase();
-  if (['EMPLOYEE', 'VENDOR', 'INVOICE', 'TXN', 'ACCOUNT'].includes(upper)) {
+  if (['EMPLOYEE', 'VENDOR', 'INVOICE', 'TXN'].includes(upper)) {
     return upper;
   }
   if (upper === 'TRANSACTION') return 'TXN';
-  if (upper === 'BANK') return 'ACCOUNT';
   return 'VENDOR';
 }
+
 
 function parseNumericAmount(rawAmount) {
   if (rawAmount === null || rawAmount === undefined || rawAmount === '') return null;

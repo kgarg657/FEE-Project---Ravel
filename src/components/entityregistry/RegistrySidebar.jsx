@@ -3,44 +3,26 @@ import Card from '../Card';
 import theme from '../../theme';
 import { getAuditLogs } from '../../services/mysqlService';
 
-export default function RegistrySidebar({ nodes = [], edges = [] }) {
+export default function RegistrySidebar({ nodes = [], edges = [], flaggedEntities = [] }) {
   const [dbLogs, setDbLogs] = useState([]);
 
   useEffect(() => {
     let mounted = true;
-    getAuditLogs(6).then((logs) => {
-      if (mounted && Array.isArray(logs) && logs.length > 0) {
-        setDbLogs(logs);
-      }
-    });
+    getAuditLogs(6)
+      .then((logs) => {
+        if (mounted && Array.isArray(logs) && logs.length > 0) {
+          setDbLogs(logs);
+        }
+      })
+      .catch(() => {});
     return () => {
       mounted = false;
     };
   }, [nodes.length]);
-  // Compute dynamic stats from live nodes/edges
+
   const totalEntities = nodes.length;
-  const flaggedCount = nodes.filter(
-    (n) => n.data?.riskLevel === 'Critical' || n.data?.riskLevel === 'High'
-  ).length;
-  const suggestedLinksCount = edges.filter((e) => e.data?.isSuggested).length;
-
-  // Derive dynamic flagged feed items from live graph nodes
-  const flaggedEntitiesFeed = nodes
-    .filter((n) => n.data?.riskLevel === 'Critical' || n.data?.riskLevel === 'High')
-    .map((n) => ({
-      id: `feed-${n.id}`,
-      title: `${n.data?.type || 'Entity'} ${n.data?.label || n.id} associated with unverified details`,
-      riskScore: n.data?.riskLevel === 'Critical' ? 'Critical' : 'High',
-    }));
-
-  // Fallback feed if current node set has no high-risk flags
-  if (flaggedEntitiesFeed.length === 0) {
-    flaggedEntitiesFeed.push({
-      id: 'f-fallback',
-      title: 'Invoice #I-808 (Ace) associated with Vendor: Ace Corp',
-      riskScore: 'High',
-    });
-  }
+  const flaggedCount = flaggedEntities.length;
+  const suggestedLinksCount = edges.filter((e) => e.data?.isSuggested || e.is_suggested).length;
 
   const activityLogs =
     dbLogs.length > 0
@@ -53,21 +35,19 @@ export default function RegistrySidebar({ nodes = [], edges = [] }) {
           text: `${n.data?.type || 'Entity'} ${n.data?.label || n.id} updated recently`,
         }));
 
+  const cardTitle = {
+    margin: '0 0 12px 0',
+    fontSize: '0.95rem',
+    color: theme.colors.textPrimary,
+    fontFamily: theme.fonts.sans,
+    fontWeight: 700,
+  };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', width: '100%' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', width: '100%', minWidth: 0 }}>
       {/* 1. Registry Statistics */}
       <Card style={{ padding: '16px', textAlign: 'left' }}>
-        <h3
-          style={{
-            margin: '0 0 12px 0',
-            fontSize: '0.95rem',
-            color: theme.colors.textPrimary,
-            fontFamily: theme.fonts.sans,
-            fontWeight: 700,
-          }}
-        >
-          Registry Statistics
-        </h3>
+        <h3 style={cardTitle}>Registry Statistics</h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.82rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ color: theme.colors.textSecondary }}>Total Entities:</span>
@@ -75,8 +55,8 @@ export default function RegistrySidebar({ nodes = [], edges = [] }) {
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ color: theme.colors.textSecondary }}>Flagged Entities:</span>
-            <strong style={{ color: theme.colors.critical }}>
-              {flaggedCount} (Critical)
+            <strong style={{ color: flaggedCount > 0 ? theme.colors.critical : theme.colors.success }}>
+              {flaggedCount}
             </strong>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -88,58 +68,66 @@ export default function RegistrySidebar({ nodes = [], edges = [] }) {
 
       {/* 2. Flagged Entities Feed */}
       <Card style={{ padding: '16px', textAlign: 'left' }}>
-        <h3
-          style={{
-            margin: '0 0 2px 0',
-            fontSize: '0.95rem',
-            color: theme.colors.textPrimary,
-            fontFamily: theme.fonts.sans,
-            fontWeight: 700,
-          }}
-        >
-          Flagged Entities Feed
-        </h3>
+        <h3 style={{ ...cardTitle, margin: '0 0 2px 0' }}>Flagged Entities Feed</h3>
         <p style={{ margin: '0 0 12px 0', fontSize: '0.75rem', color: theme.colors.textMuted }}>
-          Most critical unverified entities
+          Entities that matched an audit rule
         </p>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          {flaggedEntitiesFeed.map((item) => (
-            <div
-              key={item.id}
-              style={{
-                backgroundColor: theme.colors.bg,
-                border: `1px solid ${theme.colors.border}`,
-                borderRadius: '6px',
-                padding: '10px',
-                fontSize: '0.78rem',
-                color: theme.colors.textPrimary, // Clean readable text
-                lineHeight: 1.35,
-              }}
-            >
-              {item.title}
-              <div style={{ marginTop: '4px', color: theme.colors.critical, fontWeight: 600 }}>
-                (Risk Score: {item.riskScore})
+        {flaggedEntities.length === 0 ? (
+          <div style={{ fontSize: '0.78rem', color: theme.colors.success }}>
+            No entities are currently flagged.
+          </div>
+        ) : (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+              maxHeight: '420px',
+              overflowY: 'auto',
+            }}
+          >
+            {flaggedEntities.slice(0, 8).map((item) => (
+              <div
+                key={`feed-${item.id}`}
+                style={{
+                  backgroundColor: theme.colors.bg,
+                  border: `1px solid ${theme.colors.border}`,
+                  borderRadius: '6px',
+                  padding: '10px',
+                  fontSize: '0.78rem',
+                  color: theme.colors.textPrimary,
+                  lineHeight: 1.35,
+                  wordBreak: 'break-word',
+                }}
+              >
+                <strong>
+                  {item.type} {item.name}
+                </strong>
+                <ul style={{ margin: '6px 0 0 0', paddingLeft: '16px', color: theme.colors.critical }}>
+                  {item.reasons.slice(0, 2).map((r, i) => (
+                    <li key={i}>{r}</li>
+                  ))}
+                </ul>
+                {item.reasons.length > 2 && (
+                  <div style={{ marginTop: '4px', color: theme.colors.textMuted, fontSize: '0.72rem' }}>
+                    +{item.reasons.length - 2} more reason{item.reasons.length - 2 > 1 ? 's' : ''}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+            {flaggedEntities.length > 8 && (
+              <div style={{ fontSize: '0.72rem', color: theme.colors.textMuted }}>
+                +{flaggedEntities.length - 8} more flagged. Filter the table by "Flagged" to see all.
+              </div>
+            )}
+          </div>
+        )}
       </Card>
 
       {/* 3. Registration Activity Log */}
       <Card style={{ padding: '16px', textAlign: 'left' }}>
-        <h3
-          style={{
-            margin: '0 0 12px 0',
-            fontSize: '0.95rem',
-            color: theme.colors.textPrimary,
-            fontFamily: theme.fonts.sans,
-            fontWeight: 700,
-          }}
-        >
-          Registration Activity Log
-        </h3>
-
+        <h3 style={cardTitle}>Registration Activity Log</h3>
         <div
           style={{
             display: 'flex',

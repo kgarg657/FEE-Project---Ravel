@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Database,
   User,
@@ -16,7 +16,6 @@ import Badge from '../Badge';
 import Pagination from '../Pagination';
 import SearchBar from '../SearchBar';
 import Select from '../Select';
-import Input from '../Input';
 import theme from '../../theme';
 
 export default function UnifiedEntityList({
@@ -35,6 +34,11 @@ export default function UnifiedEntityList({
   const itemsPerPage = 6;
 
   const totalPages = Math.ceil(entities.length / itemsPerPage) || 1;
+
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(1);
+  }, [totalPages, currentPage]);
+
   const currentData = entities.slice(
     (currentPage - 1) * itemsPerPage,
     currentPage * itemsPerPage
@@ -64,7 +68,7 @@ export default function UnifiedEntityList({
         boxSizing: 'border-box',
       }}
     >
-      {/* Title & Register Button */}
+      {/* Title & Properly Sized Register Button */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', textAlign: 'left', minWidth: 0 }}>
           <Database size={18} style={{ color: theme.colors.accent, flexShrink: 0 }} />
@@ -104,13 +108,13 @@ export default function UnifiedEntityList({
         </button>
       </div>
 
-      {/* Non-overlapping Filter Strip */}
+      {/* Aligned Control Strip */}
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
           gap: '12px',
-          alignItems: 'end',
+          alignItems: 'start',
           backgroundColor: theme.colors.bg,
           border: `1px solid ${theme.colors.border}`,
           borderRadius: '6px',
@@ -134,7 +138,7 @@ export default function UnifiedEntityList({
           <label style={{ fontSize: '11px', color: theme.colors.textMuted, textAlign: 'left', fontWeight: 600 }}>
             Entity Type
           </label>
-          <Select
+                    <Select
             value={selectedType}
             onChange={(e) => onTypeChange && onTypeChange(e.target.value)}
             options={[
@@ -142,8 +146,10 @@ export default function UnifiedEntityList({
               { label: 'Employee', value: 'Employee' },
               { label: 'Vendor', value: 'Vendor' },
               { label: 'Invoice', value: 'Invoice' },
+              { label: 'Transaction', value: 'Txn' },
             ]}
           />
+
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}>
@@ -162,25 +168,34 @@ export default function UnifiedEntityList({
           />
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0, gridColumn: '1 / -1' }}>
           <label style={{ fontSize: '11px', color: theme.colors.textMuted, textAlign: 'left', fontWeight: 600 }}>
             Date Range
           </label>
-          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', minWidth: 0 }}>
-            <Input
-              type="date"
-              style={{ flex: 1, minWidth: 0, fontSize: '10px', padding: '6px', boxSizing: 'border-box' }}
-            />
-            <span style={{ color: theme.colors.textMuted, fontSize: '11px', flexShrink: 0 }}>-</span>
-            <Input
-              type="date"
-              style={{ flex: 1, minWidth: 0, fontSize: '10px', padding: '6px', boxSizing: 'border-box' }}
-            />
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', minWidth: 0, flexWrap: 'wrap' }}>
+            {[0, 1].map((i) => (
+              <input
+                key={i}
+                type="date"
+                style={{
+                  flex: '1 1 140px',
+                  minWidth: 0,
+                  backgroundColor: theme.colors.surface,
+                  color: theme.colors.textPrimary,
+                  border: `1px solid ${theme.colors.border}`,
+                  borderRadius: '6px',
+                  padding: '8px 10px',
+                  fontSize: '12px',
+                  colorScheme: 'dark',
+                  boxSizing: 'border-box',
+                }}
+              />
+            ))}
           </div>
         </div>
       </div>
 
-      {/* Table Wrapper */}
+      {/* Grid Table */}
       <div
         style={{
           width: '100%',
@@ -190,13 +205,14 @@ export default function UnifiedEntityList({
           borderRadius: '6px',
         }}
       >
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', textAlign: 'left' }}>
+        <table style={{ width: '100%', minWidth: '980px', borderCollapse: 'collapse', fontSize: '11px', textAlign: 'left' }}>
           <thead>
             <tr
               style={{
                 backgroundColor: theme.colors.surface || '#1e293b',
                 borderBottom: `1px solid ${theme.colors.border}`,
                 color: theme.colors.textSecondary,
+                whiteSpace: 'nowrap',
               }}
             >
               <th style={{ padding: '8px 8px' }}>ID</th>
@@ -204,22 +220,22 @@ export default function UnifiedEntityList({
               <th style={{ padding: '8px 8px' }}>Name / Ref</th>
               <th style={{ padding: '8px 8px' }}>Key Identifiers</th>
               <th style={{ padding: '8px 8px' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', whiteSpace: 'nowrap' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                   <ShieldCheck size={12} /> Status
                 </span>
               </th>
               <th style={{ padding: '8px 8px' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', whiteSpace: 'nowrap' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                   <Link2 size={12} /> Linked Invoices
                 </span>
               </th>
-              <th style={{ padding: '8px 8px', whiteSpace: 'nowrap' }}>Associated Entity</th>
+              <th style={{ padding: '8px 8px' }}>Associated Entity</th>
               <th style={{ padding: '8px 8px' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', whiteSpace: 'nowrap' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                   <Clock size={12} /> Modified
                 </span>
               </th>
-              <th style={{ padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>Action</th>
+              <th style={{ padding: '8px 8px', textAlign: 'center' }}>Action</th>
             </tr>
           </thead>
           <tbody>
@@ -232,16 +248,16 @@ export default function UnifiedEntityList({
                     color: theme.colors.textPrimary,
                   }}
                 >
-                  <td style={{ padding: '8px 8px', fontWeight: 700, color: theme.colors.accent, wordBreak: 'break-word' }}>
+                  <td style={{ padding: '8px 8px', fontWeight: 700, color: theme.colors.accent, whiteSpace: 'nowrap' }}>
                     #{row.id}
                   </td>
                   <td style={{ padding: '8px 8px', whiteSpace: 'nowrap' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
                       {getEntityIcon(row.type)}
                       <span>{row.type}</span>
                     </div>
                   </td>
-                  <td style={{ padding: '8px 8px', fontWeight: 600 }}>{row.name}</td>
+                  <td style={{ padding: '8px 8px', fontWeight: 600, whiteSpace: 'nowrap' }}>{row.name}</td>
                   <td
                     style={{
                       padding: '8px 8px',
@@ -290,6 +306,7 @@ export default function UnifiedEntityList({
                   <td
                     style={{
                       padding: '8px 8px',
+                      whiteSpace: 'nowrap',
                       color: row.associatedVendor === '-' ? theme.colors.textMuted : theme.colors.textPrimary,
                     }}
                   >
@@ -299,7 +316,7 @@ export default function UnifiedEntityList({
                     {row.lastModified}
                   </td>
                   <td style={{ padding: '8px 8px' }}>
-                    <div style={{ display: 'flex', gap: '4px', justifyContent: 'center', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', gap: '4px', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap' }}>
                       <button
                         type="button"
                         onClick={() => onNavigateToGraph && onNavigateToGraph('/canvas', [row.id])}
@@ -308,7 +325,7 @@ export default function UnifiedEntityList({
                           color: theme.colors.textPrimary,
                           border: `1px solid ${theme.colors.border}`,
                           borderRadius: '4px',
-                          padding: '4px 6px',
+                          padding: '4px 8px',
                           fontSize: '10px',
                           cursor: 'pointer',
                           display: 'inline-flex',
@@ -327,7 +344,7 @@ export default function UnifiedEntityList({
                           color: theme.colors.textPrimary,
                           border: `1px solid ${theme.colors.border}`,
                           borderRadius: '4px',
-                          padding: '4px 6px',
+                          padding: '4px 8px',
                           fontSize: '10px',
                           cursor: 'pointer',
                           display: 'inline-flex',
@@ -371,4 +388,3 @@ export default function UnifiedEntityList({
     </Card>
   );
 }
-

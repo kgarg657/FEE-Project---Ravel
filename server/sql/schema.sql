@@ -1,10 +1,9 @@
--- Ravel Forensic Audit & Fraud Detection System
--- MySQL 8.0 Schema (5 DBMS Report Tables + 1 Authentication Table)
+
 
 CREATE DATABASE IF NOT EXISTS ravel_db_2;
 USE ravel_db_2;
 
--- 1. Authentication Table (Signup / Login verification)
+
 CREATE TABLE IF NOT EXISTS auditor_account (
     auditor_id        VARCHAR(32)  PRIMARY KEY,
     full_name         VARCHAR(150) NOT NULL,
@@ -17,8 +16,7 @@ CREATE TABLE IF NOT EXISTS auditor_account (
     CONSTRAINT chk_auditor_role CHECK (role IN ('Auditor', 'Senior Auditor', 'Admin'))
 );
 
--- 2. Central Entity Registry Table (Report Table 1)
--- gst_number, phone, bank_account are deliberately NOT UNIQUE for shared-identifier detection
+
 CREATE TABLE IF NOT EXISTS entity (
     entity_id    VARCHAR(32)  PRIMARY KEY,
     entity_type  VARCHAR(20)  NOT NULL,
@@ -34,13 +32,13 @@ CREATE TABLE IF NOT EXISTS entity (
     approver_id  VARCHAR(32)  NULL,
     vendor_id    VARCHAR(32)  NULL,
     invoice_date VARCHAR(32)  NULL,
-    CONSTRAINT chk_entity_type CHECK (entity_type IN ('EMPLOYEE', 'VENDOR', 'INVOICE', 'TXN', 'ACCOUNT')),
+    CONSTRAINT chk_entity_type CHECK (entity_type IN ('EMPLOYEE', 'VENDOR', 'INVOICE', 'TXN')),
     CONSTRAINT chk_entity_name CHECK (CHAR_LENGTH(TRIM(name)) > 0),
     CONSTRAINT chk_risk_score  CHECK (risk_score BETWEEN 0 AND 100),
     CONSTRAINT chk_entity_amt  CHECK (amount IS NULL OR amount > 0)
 );
 
--- 3. Graph Relationship Table (Report Table 2)
+
 CREATE TABLE IF NOT EXISTS relationship (
     link_id    VARCHAR(32) PRIMARY KEY,
     source_id  VARCHAR(32) NOT NULL,
@@ -55,7 +53,7 @@ CREATE TABLE IF NOT EXISTS relationship (
     CONSTRAINT chk_rel_amt    CHECK (amount IS NULL OR amount > 0)
 );
 
--- 4. Audit Case Table (Report Table 3)
+
 CREATE TABLE IF NOT EXISTS audit_case (
     case_id      VARCHAR(32)  PRIMARY KEY,
     title        VARCHAR(150) NOT NULL,
@@ -66,7 +64,7 @@ CREATE TABLE IF NOT EXISTS audit_case (
     CONSTRAINT chk_max_auditors CHECK (max_auditors > 0)
 );
 
--- 5. Case-Entity Junction Table (Report Table 4)
+
 CREATE TABLE IF NOT EXISTS case_entity (
     case_id   VARCHAR(32) NOT NULL,
     entity_id VARCHAR(32) NOT NULL,
@@ -75,7 +73,7 @@ CREATE TABLE IF NOT EXISTS case_entity (
     CONSTRAINT fk_ce_entity FOREIGN KEY (entity_id) REFERENCES entity(entity_id)     ON DELETE CASCADE
 );
 
--- 6. Audit Log Table (Report Table 5)
+
 CREATE TABLE IF NOT EXISTS audit_log (
     log_id     BIGINT       AUTO_INCREMENT PRIMARY KEY,
     action     VARCHAR(100) NOT NULL,
@@ -83,7 +81,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
     created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Use Case 8: Invoice Validation Trigger
+
 DROP TRIGGER IF EXISTS trg_invoice_check;
 DELIMITER $$
 CREATE TRIGGER trg_invoice_check
@@ -110,7 +108,7 @@ BEGIN
 END$$
 DELIMITER ;
 
--- Use Case 9: Vendor Risk Report Stored Procedure
+
 DROP PROCEDURE IF EXISTS sp_vendor_risk_report;
 DELIMITER $$
 CREATE PROCEDURE sp_vendor_risk_report(IN p_high INT, OUT p_flagged INT)
