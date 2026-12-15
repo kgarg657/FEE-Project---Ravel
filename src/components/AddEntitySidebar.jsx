@@ -7,8 +7,8 @@ import Button from './Button';
 import Modal from './Modal';
 import theme from '../theme';
 
-import { addNode, addEdge } from "../store/graphSlice";
-import { saveNode, saveEdge } from "../services/graphService";
+import { addNode, addEdge } from '../store/graphSlice';
+import { saveNode, saveEdge } from '../services/graphService';
 
 const ID_PREFIX = { Employee: 'EMP', Vendor: 'VEN', Invoice: 'INV', Txn: 'TXN' };
 
@@ -19,9 +19,8 @@ const EMPTY_FORM = {
   bankAccount: '',
   employeeId: '',
   department: '',
-  invoiceNumber: '',
   amount: '',
-  txnHash: '',
+  invoiceDate: '',
   selectedTargetIds: [],
   linkType: 'suggested',
 };
@@ -93,12 +92,23 @@ function AddEntitySidebar() {
 
   const handleConfirmAdd = async () => {
     const bank = formData.bankAccount.trim();
+    const numericAmount = formData.amount !== '' ? Number(formData.amount) : '';
 
     let metadata = {};
     if (formData.type === 'Vendor') metadata = { gst: formData.gstNumber, bank };
-    if (formData.type === 'Employee') metadata = { empId: cleanEmployeeId(formData.employeeId), dept: formData.department, bank };
-    if (formData.type === 'Invoice') metadata = { invoiceNo: formData.invoiceNumber, amount: formData.amount };
-    if (formData.type === 'Txn') metadata = { txnHash: formData.txnHash, amount: formData.amount };
+    if (formData.type === 'Employee') {
+      metadata = {
+        empId: cleanEmployeeId(formData.employeeId),
+        dept: formData.department,
+        bank,
+      };
+    }
+    if (formData.type === 'Invoice' || formData.type === 'Txn') {
+      metadata = {
+        amount: numericAmount,
+        date: formData.invoiceDate,
+      };
+    }
 
     // Employees keep the ID typed in the form; other types get a readable generated ID
     const newNodeId =
@@ -136,7 +146,8 @@ function AddEntitySidebar() {
         bankAccount: bank,
         riskScore: 30,
         riskLevel: 'Low',
-        amount: formData.amount || '',
+        amount: numericAmount,
+        date: formData.invoiceDate || '',
         approverId,
         vendorId,
         status: 'Active',
@@ -146,7 +157,9 @@ function AddEntitySidebar() {
       role: formData.department || formData.type,
       gst: formData.gstNumber || '',
       risk_score: 30,
-      amount: formData.amount || '',
+      amount: numericAmount,
+      date: formData.invoiceDate || '',
+      invoice_date: formData.invoiceDate || null,
       approver_id: approverId,
       vendor_id: vendorId,
     };
@@ -222,8 +235,22 @@ function AddEntitySidebar() {
           </div>
 
           <Input
-            label="Entity Name / ID"
-            placeholder={formData.type === 'Vendor' ? 'e.g. Ace Corp Ltd' : 'e.g. John Smith'}
+            label={
+              formData.type === 'Invoice'
+                ? 'Invoice Reference / Label'
+                : formData.type === 'Txn'
+                ? 'Transaction Reference / Label'
+                : 'Entity Name / ID'
+            }
+            placeholder={
+              formData.type === 'Vendor'
+                ? 'e.g. Ace Corp Ltd'
+                : formData.type === 'Invoice'
+                ? 'e.g. #INV-909'
+                : formData.type === 'Txn'
+                ? 'e.g. Txn #TXN-4101 (Wire)'
+                : 'e.g. John Smith'
+            }
             value={formData.name}
             onChange={(e) => handleChange('name', e.target.value)}
           />
@@ -270,37 +297,31 @@ function AddEntitySidebar() {
             </>
           )}
 
-          {formData.type === 'Invoice' && (
+          {(formData.type === 'Invoice' || formData.type === 'Txn') && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-              <Input
-                label="Invoice No."
-                placeholder="#INV-2026-09"
-                value={formData.invoiceNumber}
-                onChange={(e) => handleChange('invoiceNumber', e.target.value)}
-              />
-              <Input
-                label="Amount ($)"
-                placeholder="45,000"
-                value={formData.amount}
-                onChange={(e) => handleChange('amount', e.target.value)}
-              />
-            </div>
-          )}
-
-          {formData.type === 'Txn' && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-              <Input
-                label="Txn Hash / ID"
-                placeholder="0x9a8f...321"
-                value={formData.txnHash}
-                onChange={(e) => handleChange('txnHash', e.target.value)}
-              />
-              <Input
-                label="Amount ($)"
-                placeholder="12,500"
-                value={formData.amount}
-                onChange={(e) => handleChange('amount', e.target.value)}
-              />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <label style={{ fontSize: '11px', color: theme.colors.textSecondary, fontFamily: theme.fonts.sans }}>
+                  Amount ($)
+                </label>
+                <input
+                  type="number"
+                  placeholder="50000"
+                  value={formData.amount}
+                  onChange={(e) => handleChange('amount', e.target.value)}
+                  style={inputStyle}
+                />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <label style={{ fontSize: '11px', color: theme.colors.textSecondary, fontFamily: theme.fonts.sans }}>
+                  Transaction Date
+                </label>
+                <input
+                  type="date"
+                  value={formData.invoiceDate}
+                  onChange={(e) => handleChange('invoiceDate', e.target.value)}
+                  style={{ ...inputStyle, colorScheme: 'dark' }}
+                />
+              </div>
             </div>
           )}
 
@@ -352,7 +373,9 @@ function AddEntitySidebar() {
                         onChange={() => handleToggleTarget(node.id)}
                         style={{ cursor: 'pointer' }}
                       />
-                      <span>{nodeType}: <strong>{nodeLabel}</strong></span>
+                      <span>
+                        {nodeType}: <strong>{nodeLabel}</strong>
+                      </span>
                     </label>
                   );
                 })
@@ -401,19 +424,51 @@ function AddEntitySidebar() {
                 fontSize: '12px',
               }}
             >
-              <div><strong style={{ color: theme.colors.textSecondary }}>Category:</strong> {formData.type}</div>
-              <div><strong style={{ color: theme.colors.textSecondary }}>Name/ID:</strong> {formData.name}</div>
-              {formData.gstNumber && <div><strong style={{ color: theme.colors.textSecondary }}>GST:</strong> {formData.gstNumber}</div>}
-              {formData.employeeId && <div><strong style={{ color: theme.colors.textSecondary }}>Emp ID:</strong> {cleanEmployeeId(formData.employeeId)}{formData.department ? ` (${formData.department})` : ''}</div>}
-              {formData.bankAccount && <div><strong style={{ color: theme.colors.textSecondary }}>Bank:</strong> {formData.bankAccount}</div>}
-              {formData.amount && <div><strong style={{ color: theme.colors.textSecondary }}>Amount:</strong> ${formData.amount}</div>}
+              <div>
+                <strong style={{ color: theme.colors.textSecondary }}>Category:</strong> {formData.type}
+              </div>
+              <div>
+                <strong style={{ color: theme.colors.textSecondary }}>Name/ID:</strong> {formData.name}
+              </div>
+              {formData.gstNumber && (
+                <div>
+                  <strong style={{ color: theme.colors.textSecondary }}>GST:</strong> {formData.gstNumber}
+                </div>
+              )}
+              {formData.employeeId && (
+                <div>
+                  <strong style={{ color: theme.colors.textSecondary }}>Emp ID:</strong>{' '}
+                  {cleanEmployeeId(formData.employeeId)}
+                  {formData.department ? ` (${formData.department})` : ''}
+                </div>
+              )}
+              {formData.bankAccount && (
+                <div>
+                  <strong style={{ color: theme.colors.textSecondary }}>Bank:</strong> {formData.bankAccount}
+                </div>
+              )}
+              {formData.amount !== '' && (
+                <div>
+                  <strong style={{ color: theme.colors.textSecondary }}>Amount:</strong> ${formData.amount}
+                </div>
+              )}
+              {formData.invoiceDate && (
+                <div>
+                  <strong style={{ color: theme.colors.textSecondary }}>Transaction Date:</strong>{' '}
+                  {formData.invoiceDate}
+                </div>
+              )}
 
               <div>
-                <strong style={{ color: theme.colors.textSecondary }}>Target Connections ({selectedTargetNames.length}):</strong>
+                <strong style={{ color: theme.colors.textSecondary }}>
+                  Target Connections ({selectedTargetNames.length}):
+                </strong>
                 {selectedTargetNames.length > 0 ? (
                   <ul style={{ margin: '4px 0 0 16px', padding: 0 }}>
                     {selectedTargetNames.map((n, i) => (
-                      <li key={i} style={{ color: theme.colors.accent }}>{n}</li>
+                      <li key={i} style={{ color: theme.colors.accent }}>
+                        {n}
+                      </li>
                     ))}
                   </ul>
                 ) : (
@@ -423,8 +478,12 @@ function AddEntitySidebar() {
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <Button variant="secondary" onClick={() => setShowConfirmModal(false)}>Cancel</Button>
-              <Button variant="primary" onClick={handleConfirmAdd}>Confirm & Add</Button>
+              <Button variant="secondary" onClick={() => setShowConfirmModal(false)}>
+                Cancel
+              </Button>
+              <Button variant="primary" onClick={handleConfirmAdd}>
+                Confirm & Add
+              </Button>
             </div>
           </div>
         </Modal>
@@ -443,6 +502,19 @@ const selectStyle = {
   outline: 'none',
   fontFamily: theme.fonts.sans,
   cursor: 'pointer',
+};
+
+const inputStyle = {
+  width: '100%',
+  backgroundColor: theme.colors.bg,
+  color: theme.colors.textPrimary,
+  border: `1px solid ${theme.colors.border}`,
+  borderRadius: '6px',
+  padding: '8px',
+  fontSize: '12px',
+  outline: 'none',
+  fontFamily: theme.fonts.sans,
+  boxSizing: 'border-box',
 };
 
 export default AddEntitySidebar;

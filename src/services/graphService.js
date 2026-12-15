@@ -12,7 +12,6 @@ const DEFAULT_SEED_POSITIONS = {
   'VEN-002': { x: 580, y: 320 },
   'VEN-003': { x: 100, y: 440 },
   'VEN-004': { x: 760, y: 420 },
-  'ACC-001': { x: 340, y: 320 },
   'INV-001': { x: 760, y: 80 },
   'INV-002': { x: 300, y: 520 },
   'TXN-001': { x: 780, y: 260 },
@@ -53,8 +52,7 @@ function formatEntityTypeForUi(dbType) {
   if (upper === 'EMPLOYEE') return 'Employee';
   if (upper === 'VENDOR') return 'Vendor';
   if (upper === 'INVOICE') return 'Invoice';
-  if (upper === 'TXN') return 'Txn';
-  if (upper === 'ACCOUNT') return 'Account';
+  if (upper === 'TXN' || upper === 'TRANSACTION') return 'Txn';
   return 'Entity';
 }
 
@@ -76,6 +74,9 @@ function mapEntityRowToNode(row, index, savedPositions) {
   const uiType = formatEntityTypeForUi(row.entity_type);
   const riskScore = Number(row.risk_score ?? 0);
   const riskLevel = deriveRiskLevel(riskScore);
+  const formattedDate = row.invoice_date
+    ? String(row.invoice_date).slice(0, 10)
+    : '';
 
   return {
     id,
@@ -92,7 +93,7 @@ function mapEntityRowToNode(row, index, savedPositions) {
       riskScore,
       riskLevel,
       amount: row.amount != null ? String(row.amount) : '',
-      date: row.invoice_date || '',
+      date: formattedDate,
       approverId: row.approver_id || '',
       vendorId: row.vendor_id || '',
       status: row.category || 'Active',
@@ -104,6 +105,8 @@ function mapEntityRowToNode(row, index, savedPositions) {
     gst: row.gst_number || '',
     risk_score: riskScore,
     amount: row.amount != null ? String(row.amount) : '',
+    date: formattedDate,
+    invoice_date: formattedDate || null,
   };
 }
 
@@ -171,16 +174,17 @@ export async function saveNode(node) {
     entity_type: nodeData.type || node.entityType || node.type || 'Vendor',
     name: nodeData.label || node.label || `Entity #${node.id}`,
     risk_score: Number(nodeData.riskScore ?? node.risk_score ?? 0),
-    department: nodeData.dept || null,
+    department: nodeData.dept || nodeData.metadata?.dept || null,
     role_title: nodeData.role || nodeData.dept || null,
     category: nodeData.status || nodeData.sender || null,
-    gst_number: nodeData.gst || node.gst || null,
+    gst_number: nodeData.gst || node.gst || nodeData.metadata?.gst || null,
     phone: nodeData.phone || nodeData.metadata?.phone || null,
     bank_account: nodeData.bankAccount || nodeData.metadata?.bank || null,
-    amount: nodeData.amount || node.amount || null,
+    amount: nodeData.amount ?? node.amount ?? nodeData.metadata?.amount ?? null,
     approver_id: nodeData.approverId || node.approver_id || null,
     vendor_id: nodeData.vendorId || node.vendor_id || null,
-    invoice_date: nodeData.date || nodeData.metadata?.date || null,
+    invoice_date:
+      node.invoice_date || node.date || nodeData.date || nodeData.metadata?.date || null,
   };
 
   const res = await apiRequest('/entities', {
@@ -273,3 +277,4 @@ export async function updateNodePositionInDb(nodeId, position) {
   map[String(nodeId)] = position;
   writeStorageMap(POSITIONS_STORAGE_KEY, map);
 }
+
